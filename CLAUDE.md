@@ -9,7 +9,8 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - `npm run dev`: tampilan dan server game sekaligus di http://localhost:5173
 - `npm test`: semua test (Vitest)
 - `npm run typecheck`: cek tipe
-- `npm run build` lalu `npm start`: versi produksi di port 3000 (atau `PORT`)
+- `npm run build` lalu `npm start`: versi Node di port 3000 (atau `PORT`)
+- `npm run build` lalu `npx wrangler dev`: versi Cloudflare di laptop
 
 ## Struktur
 
@@ -23,8 +24,9 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - `src/ui/`: tampilan (`home.ts` halaman awal, `room.ts` lobby dan meja, `dialogs.ts`)
 - `src/styles/main.css`: semua gaya
 - `server/room.ts`: satu room (kursi, koin, batas waktu, `viewFor`)
-- `server/attach.ts`: WebSocket, daftar room, pemeriksaan pesan masuk
-- `server/index.ts`: server produksi
+- `server/hub.ts`: daftar room, pemeriksaan pesan masuk, ping. Tidak bergantung pada Node atau Cloudflare
+- `server/worker.ts`: Cloudflare Workers, tempat game ini dipasang (satu Durable Object, room disimpan)
+- `server/attach.ts` dan `server/index.ts`: server Node untuk `npm run dev` dan `npm start`
 - `tests/`: test Vitest
 
 ## Aturan kerja
@@ -32,6 +34,8 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - **Kartu bandar tidak boleh terkirim ke pemain sebelum dibuka, dan kartu pemain tidak boleh terkirim ke bandar.** Semua data keluar lewat `Room.viewFor`. Kalau menambah field di sana, pastikan tidak membocorkan kartu atau tanda "lewat 30".
 - Server yang menentukan semuanya. Tampilan hanya mengirim niat (`draw`, `stand`, `pick`) dan menggambar `RoomView`.
 - `src/game` dan `src/core` tanpa DOM, tanpa jaringan, tanpa jam. Fungsinya mengembalikan state baru.
+- `server/hub.ts` dan `server/room.ts` harus jalan di Node dan Cloudflare: jangan impor modul `node:`.
+- Field baru di `Room` yang harus bertahan saat server dijalankan ulang wajib ikut di `snapshot` dan `restore`.
 - Keacakan lewat parameter `rng`, jangan panggil `Math.random()` di logika game.
 - Koin hanya angka virtual. Jangan tambahkan isi saldo, penarikan, atau pembayaran uang asli.
 - Tampilan dirancang untuk HP portrait dulu. Cek di 360x640 dan 390x664 (Safari iPhone).

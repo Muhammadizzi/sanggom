@@ -26,5 +26,8 @@
     "server",
     "tests",
     "vite.config.ts"
+  ],
+  "exclude": [
+    "server/worker.ts"
   ]
 }

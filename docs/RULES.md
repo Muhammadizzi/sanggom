@@ -76,4 +76,4 @@ Contoh dengan bandar 28:
 - Tumpukan tidak mungkin habis: 6 orang x 7 kartu = 42 dari 52 kartu.
 - Masuk room di tengah ronde: ikut mulai ronde berikutnya.
 - Koneksi putus: kursinya disimpan, dan gilirannya ikut batas waktu biasa.
-- Bandar menutup room, atau terputus lebih dari 3 menit: room ditutup.
+- Bandar menutup room, atau terputus lebih dari 15 menit: room ditutup.

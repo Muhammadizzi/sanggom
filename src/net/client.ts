@@ -1,4 +1,4 @@
-import { WS_PATH, type ClientMessage, type RoomView, type ServerMessage } from "./protocol";
+import { PING_MS, WS_PATH, type ClientMessage, type RoomView, type ServerMessage } from "./protocol";
 
 interface Handlers {
   onState(view: RoomView): void;
@@ -34,12 +34,16 @@ export class GameClient {
   private session: Session | null = store("sessionStorage");
   private queue: ClientMessage[] = [];
   private retry = 0;
+  private lastMessage = 0;
 
   constructor(private readonly on: Handlers) {
     // HP sering memutus koneksi saat layar mati. Sambungkan lagi begitu halaman terlihat.
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.session && !this.ws) this.connect();
+      if (document.visibilityState !== "visible" || !this.session) return;
+      if (this.ws) this.checkAlive();
+      else this.connect();
     });
+    setInterval(() => this.session && this.send({ t: "ping" }), PING_MS);
   }
 
   get roomCode(): string | null {
@@ -70,7 +74,10 @@ export class GameClient {
       if (this.session) this.write({ t: "resume", code: this.session.code, token: this.session.token });
       for (const message of this.queue.splice(0)) this.write(message);
     };
-    ws.onmessage = (event) => this.receive(JSON.parse(String(event.data)) as ServerMessage);
+    ws.onmessage = (event) => {
+      this.lastMessage = performance.now();
+      this.receive(JSON.parse(String(event.data)) as ServerMessage);
+    };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
@@ -82,6 +89,20 @@ export class GameClient {
         this.on.onError("Tidak bisa terhubung ke server. Cek koneksi internet kamu.");
       }
     };
+  }
+
+  /** Setelah HP dibuka lagi, koneksi lama sering terlihat hidup padahal sudah mati. */
+  private checkAlive(): void {
+    const ws = this.ws;
+    const asked = performance.now();
+    this.send({ t: "ping" });
+    setTimeout(() => {
+      if (!ws || this.ws !== ws || this.lastMessage >= asked) return;
+      this.ws = null;
+      ws.close();
+      this.on.onConnection(false);
+      this.connect();
+    }, 3000);
   }
 
   /** Untuk membuat atau masuk room: ditunda sampai koneksi siap. */

@@ -35,7 +35,7 @@ class Client {
 let onClose: () => void;
 function setup(names = ["Budi", "Citra"], seed = 5, config = { x1: 1000, bandarCoins: 20000, pemainCoins: 8000 }) {
   onClose = vi.fn();
-  const room = new Room("ABCD", config, createSeededRng(seed), onClose);
+  const room = new Room("ABCD", config, createSeededRng(seed), { onClose });
   const bandar = new Client(room, "Izzi");
   const pemain = names.map((n) => new Client(room, n));
   return { room, bandar, pemain, all: [bandar, ...pemain] };
@@ -177,7 +177,7 @@ describe("keluar, putus, dan modal habis", () => {
     expect(bandar.seat(a).connected).toBe(true);
   });
 
-  it("bandar putus lebih dari 3 menit menutup room", () => {
+  it("bandar putus terlalu lama menutup room", () => {
     const { room, bandar, pemain } = setup();
     room.disconnect(bandar.id, bandar.send);
     vi.advanceTimersByTime(GONE_MS);

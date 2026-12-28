@@ -7,6 +7,7 @@ import type { RoundPhase } from "../game/round";
 export const WS_PATH = "/ws";
 export const CODE_LENGTH = 4;
 export const NAME_MAX = 12;
+export const PING_MS = 20_000;
 
 export interface RoomConfig {
   /** Koin untuk bayaran x1. */
@@ -29,13 +30,16 @@ export type ClientMessage =
   | { t: "reveal" }
   | { t: "refill"; id: string }
   | { t: "resetCoins" }
-  | { t: "leave" };
+  | { t: "leave" }
+  /** Tanda masih tersambung. Dijawab dengan pong. */
+  | { t: "ping" };
 
 export type ServerMessage =
   /** lanUrl terisi kalau server dibuka lewat localhost, supaya link undangan bisa dipakai HP lain. */
   | { t: "joined"; code: string; token: string; lanUrl: string | null }
   | { t: "state"; view: RoomView }
   | { t: "error"; message: string }
+  | { t: "pong" }
   /** Kamu tidak lagi ada di room ini. */
   | { t: "closed"; message: string };
 

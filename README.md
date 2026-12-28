@@ -5,7 +5,7 @@ Aturan lengkap ada di [docs/RULES.md](docs/RULES.md).
 
 ## Menjalankan di laptop
 
-Butuh [Node.js](https://nodejs.org) versi 20.19 atau lebih baru (cek dengan `node -v`).
+Butuh [Node.js](https://nodejs.org) versi 22.19 atau lebih baru (cek dengan `node -v`).
 
 ```bash
 npm install
@@ -24,17 +24,21 @@ Buka http://localhost:5173.
 
 Buka beberapa tab di browser laptop. Tiap tab dianggap orang yang berbeda.
 
-## Main lewat internet
+## Main lewat internet (Cloudflare Workers, gratis)
 
-Server-nya harus bisa menjalankan Node.js terus-menerus dan mendukung WebSocket.
-Hosting halaman statis tidak cukup. Contoh pengaturan Web Service di Render:
+Pengaturannya sudah ada di `wrangler.jsonc`. Di dashboard Cloudflare: **Workers & Pages**, **Create application**,
+hubungkan GitHub, lalu pilih repo ini.
 
 | Kolom | Isi |
 |---|---|
-| Language | Node |
-| Region | Singapore |
-| Build Command | `npm install --include=dev && npm run build` |
-| Start Command | `npm start` |
+| Project name | `sanggom` (harus sama dengan `name` di `wrangler.jsonc`) |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
 
-Port diambil dari variabel `PORT`, atau 3000 kalau tidak ada.
-Room disimpan di memori, jadi semua room hilang kalau server dimatikan, tidur, atau dijalankan ulang.
+Setelah itu, setiap perubahan yang masuk ke branch `main` otomatis dipasang.
+Room disimpan, jadi permainan berlanjut walaupun server dijalankan ulang di tengah ronde.
+
+## Server Node biasa
+
+`npm run build` lalu `npm start` menjalankan game di port 3000, atau sesuai variabel `PORT`.
+Di sini room hanya ada di memori, jadi hilang kalau server dimatikan.

@@ -1,17 +1,23 @@
-import { randomBytes } from "node:crypto";
 import type { Rng } from "../src/core/types";
 import { evaluateHand } from "../src/game/hand";
 import * as R from "../src/game/round";
 import { compareWithBandar, settlePayments } from "../src/game/settle";
 import type { ClientMessage, RoomConfig, RoomView, SeatView, ServerMessage } from "../src/net/protocol";
+import { randomHex } from "../src/utils/random";
 
 export const PICK_MS = 30_000;
 export const TURN_MS = 30_000;
 export const OPEN_MS = 15_000;
 export const REVEAL_STEP_MS = 1_800;
-export const GONE_MS = 3 * 60_000;
+/** Cukup lama supaya bandar sempat mengundang teman lewat aplikasi lain. HP memutus koneksi saat browser ditinggal. */
+export const GONE_MS = 15 * 60_000;
 
 type Send = (message: ServerMessage) => void;
+type Timer = ReturnType<typeof setTimeout>;
+
+function cancel(timer: Timer | undefined): void {
+  if (timer !== undefined) clearTimeout(timer);
+}
 
 interface Member {
   id: string;
@@ -21,7 +27,7 @@ interface Member {
   send: Send | null;
   /** Keluar di tengah ronde: kursinya dihapus setelah ronde selesai. */
   left: boolean;
-  goneTimer?: NodeJS.Timeout;
+  goneTimer?: Timer;
 }
 
 interface Outcome {
@@ -29,7 +35,29 @@ interface Outcome {
   multiplier: number | null;
 }
 
-export type RoomAction = Exclude<ClientMessage, { t: "create" | "join" | "resume" }>;
+export type RoomAction = Exclude<ClientMessage, { t: "create" | "join" | "resume" | "ping" }>;
+
+/** Isi room yang bisa disimpan sebagai JSON, supaya room tetap ada setelah server dijalankan ulang. */
+export interface RoomSnapshot {
+  code: string;
+  config: RoomConfig;
+  members: { id: string; token: string; name: string; coins: number; left: boolean }[];
+  round: R.Round | null;
+  roundNo: number;
+  outcomes: [string, Outcome][];
+  deadline: Deadline | null;
+}
+
+interface Deadline {
+  at: number;
+  duration: number;
+}
+
+interface RoomHooks {
+  onClose(): void;
+  /** Dipanggil setiap keadaan room berubah. */
+  onChange?(): void;
+}
 
 /** Satu room. Semua kartu hanya ada di sini; tiap orang menerima viewFor(id) miliknya sendiri. */
 export class Room {
@@ -38,16 +66,44 @@ export class Room {
   private round: R.Round | null = null;
   private roundNo = 0;
   private outcomes = new Map<string, Outcome>();
-  private timer: NodeJS.Timeout | undefined;
-  private deadline: { at: number; duration: number } | null = null;
+  private timer: Timer | undefined;
+  private deadline: Deadline | null = null;
   private closed = false;
 
   constructor(
     readonly code: string,
     private readonly config: RoomConfig,
     private readonly rng: Rng,
-    private readonly onClose: () => void,
+    private readonly hooks: RoomHooks,
   ) {}
+
+  snapshot(): RoomSnapshot {
+    return {
+      code: this.code,
+      config: this.config,
+      members: this.members.map(({ id, token, name, coins, left }) => ({ id, token, name, coins, left })),
+      round: this.round,
+      roundNo: this.roundNo,
+      outcomes: [...this.outcomes],
+      deadline: this.deadline,
+    };
+  }
+
+  /** Hidupkan lagi room dari snapshot. Semua orang dianggap terputus sampai mereka menyambung. */
+  static restore(saved: RoomSnapshot, rng: Rng, hooks: RoomHooks): Room {
+    const room = new Room(saved.code, saved.config, rng, hooks);
+    room.members = saved.members.map((m) => ({ ...m, send: null }));
+    room.round = saved.round;
+    room.roundNo = saved.roundNo;
+    room.outcomes = new Map(saved.outcomes);
+    for (const m of room.members) if (!m.left) room.waitForReturn(m);
+    if (saved.deadline) {
+      // Beri sedikit waktu untuk menyambung lagi sebelum giliran dianggap habis.
+      const left = Math.max(5000, saved.deadline.at - Date.now());
+      room.schedule(left, saved.deadline.duration);
+    }
+    return room;
+  }
 
   // ---------- Keluar masuk room ----------
 
@@ -59,8 +115,8 @@ export class Room {
       throw new R.RuleError("Nama itu sudah dipakai di room ini. Pakai nama lain.");
     }
     const member: Member = {
-      id: randomBytes(4).toString("hex"),
-      token: randomBytes(16).toString("hex"),
+      id: randomHex(4),
+      token: randomHex(16),
       name,
       coins: this.members.length === 0 ? this.config.bandarCoins : this.config.pemainCoins,
       send,
@@ -74,7 +130,7 @@ export class Room {
     const member = this.members.find((m) => m.token === token && !m.left);
     if (!member) return null;
     member.send?.({ t: "closed", message: "Room ini dibuka di tab atau HP lain." });
-    clearTimeout(member.goneTimer);
+    cancel(member.goneTimer);
     member.send = send;
     return member;
   }
@@ -83,14 +139,19 @@ export class Room {
     const member = this.members.find((m) => m.id === id);
     if (!member || member.send !== send) return;
     member.send = null;
-    member.goneTimer = setTimeout(() => this.leave(id), GONE_MS);
+    this.waitForReturn(member);
     this.broadcast();
+  }
+
+  private waitForReturn(member: Member): void {
+    cancel(member.goneTimer);
+    member.goneTimer = setTimeout(() => this.leave(member.id), GONE_MS);
   }
 
   private leave(id: string): void {
     const member = this.members.find((m) => m.id === id);
     if (!member || member.left) return;
-    clearTimeout(member.goneTimer);
+    cancel(member.goneTimer);
     if (member === this.members[0]) {
       this.close("Bandar menutup room ini.");
       return;
@@ -105,12 +166,12 @@ export class Room {
   private close(message: string): void {
     if (this.closed) return;
     this.closed = true;
-    clearTimeout(this.timer);
+    cancel(this.timer);
     for (const m of this.members) {
-      clearTimeout(m.goneTimer);
+      cancel(m.goneTimer);
       m.send?.({ t: "closed", message });
     }
-    this.onClose();
+    this.hooks.onClose();
   }
 
   // ---------- Aksi pemain ----------
@@ -203,35 +264,44 @@ export class Room {
     // Porsi yang diambil orang lain tidak mengulang hitungan waktu memilih.
     if (next.phase === "pilih" && before?.phase === "pilih") return;
 
-    clearTimeout(this.timer);
+    cancel(this.timer);
     this.deadline = null;
     switch (next.phase) {
       case "pilih":
-        this.schedule(PICK_MS, () => this.setRound(R.pickForAbsent(this.activeRound(), this.rng)));
+        this.schedule(PICK_MS);
         break;
       case "giliran": {
         const seat = next.seats[next.turn]!;
         if (this.members.find((m) => m.id === seat.id)?.left) this.setRound(R.stand(next, seat.id));
-        else this.schedule(TURN_MS, () => this.setRound(R.stand(this.activeRound(), seat.id)));
+        else this.schedule(TURN_MS);
         break;
       }
       case "buka":
-        this.schedule(
-          next.revealed === 0 ? OPEN_MS : REVEAL_STEP_MS,
-          () => this.setRound(R.revealNext(this.activeRound())),
-        );
+        this.schedule(next.revealed === 0 ? OPEN_MS : REVEAL_STEP_MS);
         break;
       case "selesai":
         break;
     }
   }
 
-  private schedule(ms: number, run: () => void): void {
-    this.deadline = { at: Date.now() + ms, duration: ms };
+  private schedule(ms: number, duration = ms): void {
+    this.deadline = { at: Date.now() + ms, duration };
     this.timer = setTimeout(() => {
-      run();
+      this.setRound(this.afterTimeout(this.activeRound()));
       this.broadcast();
     }, ms);
+  }
+
+  /** Yang terjadi kalau batas waktu fase ini habis. */
+  private afterTimeout(round: R.Round): R.Round {
+    switch (round.phase) {
+      case "pilih":
+        return R.pickForAbsent(round, this.rng);
+      case "giliran":
+        return R.stand(round, round.seats[round.turn]!.id);
+      default:
+        return R.revealNext(round);
+    }
   }
 
   private skipAbsentLeaver(id: string): void {
@@ -334,6 +404,7 @@ export class Room {
 
   broadcast(): void {
     if (this.closed) return;
+    this.hooks.onChange?.();
     for (const m of this.members) m.send?.({ t: "state", view: this.viewFor(m.id) });
   }
 }
