@@ -2,13 +2,22 @@ import type { Rng } from "../src/core/types";
 import { evaluateHand } from "../src/game/hand";
 import * as R from "../src/game/round";
 import { compareWithBandar, settlePayments } from "../src/game/settle";
-import type { ClientMessage, RoomConfig, RoomView, SeatView, ServerMessage } from "../src/net/protocol";
+import {
+  LOOKS,
+  type ClientMessage,
+  type RoomConfig,
+  type RoomView,
+  type SeatView,
+  type ServerMessage,
+} from "../src/net/protocol";
 import { randomHex } from "../src/utils/random";
 
 export const PICK_MS = 30_000;
 export const TURN_MS = 30_000;
 export const OPEN_MS = 15_000;
 export const REVEAL_STEP_MS = 1_800;
+/** Jeda setelah murni atau pas 30 terbuka, supaya perayaannya sempat terlihat. */
+export const SPECIAL_STEP_MS = 2_900;
 /** Cukup lama supaya bandar sempat mengundang teman lewat aplikasi lain. HP memutus koneksi saat browser ditinggal. */
 export const GONE_MS = 15 * 60_000;
 
@@ -23,6 +32,7 @@ interface Member {
   id: string;
   token: string;
   name: string;
+  look: number;
   coins: number;
   send: Send | null;
   /** Keluar di tengah ronde: kursinya dihapus setelah ronde selesai. */
@@ -41,7 +51,7 @@ export type RoomAction = Exclude<ClientMessage, { t: "create" | "join" | "resume
 export interface RoomSnapshot {
   code: string;
   config: RoomConfig;
-  members: { id: string; token: string; name: string; coins: number; left: boolean }[];
+  members: { id: string; token: string; name: string; look: number; coins: number; left: boolean }[];
   round: R.Round | null;
   roundNo: number;
   outcomes: [string, Outcome][];
@@ -57,6 +67,11 @@ interface RoomHooks {
   onClose(): void;
   /** Dipanggil setiap keadaan room berubah. */
   onChange?(): void;
+}
+
+function revealPause(round: R.Round): number {
+  const { kind } = evaluateHand(round.seats[round.revealed - 1]!.cards);
+  return kind === "murni" || kind === "pas30" ? SPECIAL_STEP_MS : REVEAL_STEP_MS;
 }
 
 /** Satu room. Semua kartu hanya ada di sini; tiap orang menerima viewFor(id) miliknya sendiri. */
@@ -81,7 +96,7 @@ export class Room {
     return {
       code: this.code,
       config: this.config,
-      members: this.members.map(({ id, token, name, coins, left }) => ({ id, token, name, coins, left })),
+      members: this.members.map(({ id, token, name, look, coins, left }) => ({ id, token, name, look, coins, left })),
       round: this.round,
       roundNo: this.roundNo,
       outcomes: [...this.outcomes],
@@ -92,7 +107,7 @@ export class Room {
   /** Hidupkan lagi room dari snapshot. Semua orang dianggap terputus sampai mereka menyambung. */
   static restore(saved: RoomSnapshot, rng: Rng, hooks: RoomHooks): Room {
     const room = new Room(saved.code, saved.config, rng, hooks);
-    room.members = saved.members.map((m) => ({ ...m, send: null }));
+    room.members = saved.members.map((m, i) => ({ ...m, look: m.look ?? i, send: null }));
     room.round = saved.round;
     room.roundNo = saved.roundNo;
     room.outcomes = new Map(saved.outcomes);
@@ -118,12 +133,20 @@ export class Room {
       id: randomHex(4),
       token: randomHex(16),
       name,
+      look: this.freeLook(),
       coins: this.members.length === 0 ? this.config.bandarCoins : this.config.pemainCoins,
       send,
       left: false,
     };
     this.members.push(member);
     return member;
+  }
+
+  /** Karakter acak yang belum dipakai orang lain di room ini. */
+  private freeLook(): number {
+    const used = new Set(this.members.map((m) => m.look));
+    const free = Array.from({ length: LOOKS }, (_, i) => i).filter((i) => !used.has(i));
+    return free[Math.floor(this.rng() * free.length)] ?? 0;
   }
 
   resume(token: string, send: Send): Member | null {
@@ -245,7 +268,7 @@ export class Room {
 
   private startRound(): void {
     const bandar = this.members[0]!;
-    if (bandar.coins <= 0) throw new R.RuleError("Koin bandar habis. Ulang modal dulu.");
+    if (bandar.coins <= 0) throw new R.RuleError("Koin bandar habis. Ulang semua koin dulu.");
     const round = R.createRound(bandar.id, this.eligible().map((m) => m.id), this.rng);
     this.members = this.members.filter((m) => !m.left);
     this.roundNo++;
@@ -277,7 +300,7 @@ export class Room {
         break;
       }
       case "buka":
-        this.schedule(next.revealed === 0 ? OPEN_MS : REVEAL_STEP_MS);
+        this.schedule(next.revealed === 0 ? OPEN_MS : revealPause(next));
         break;
       case "selesai":
         break;
@@ -366,6 +389,7 @@ export class Room {
         return {
           id: m.id,
           name: m.name,
+          look: m.look,
           role: isBandar ? "bandar" : "pemain",
           coins: m.coins,
           connected: m.send !== null,

@@ -7,6 +7,8 @@ import type { RoundPhase } from "../game/round";
 export const WS_PATH = "/ws";
 export const CODE_LENGTH = 4;
 export const NAME_MAX = 12;
+/** Jumlah karakter hewan yang tersedia. */
+export const LOOKS = 8;
 export const PING_MS = 20_000;
 
 export interface RoomConfig {
@@ -46,6 +48,8 @@ export type ServerMessage =
 export interface SeatView {
   id: string;
   name: string;
+  /** Nomor karakter hewan, lihat src/ui/avatar.ts. */
+  look: number;
   role: "bandar" | "pemain";
   coins: number;
   connected: boolean;

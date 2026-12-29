@@ -21,7 +21,11 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - `src/game/round.ts`: alur ronde (pilih, giliran, buka, selesai)
 - `src/net/protocol.ts`: bentuk pesan antara HP dan server
 - `src/net/client.ts`: koneksi WebSocket di browser, termasuk sambung ulang
-- `src/ui/`: tampilan (`home.ts` halaman awal, `room.ts` lobby dan meja, `dialogs.ts`)
+- `src/ui/`: tampilan
+  - `home.ts` halaman awal, `room.ts` lobby dan meja, `dialogs.ts`, `install.ts` tombol pasang di HP
+  - `cards.ts` gambar kartu, `avatar.ts` karakter hewan dan ekspresinya
+  - `events.ts` menyimpulkan kejadian dari dua `RoomView` berurutan, dipakai oleh `sound.ts` dan `motion.ts`
+- `art/`: sumber gambar link (`public/og.jpg`) dan ikon
 - `src/styles/main.css`: semua gaya
 - `server/room.ts`: satu room (kursi, koin, batas waktu, `viewFor`)
 - `server/hub.ts`: daftar room, pemeriksaan pesan masuk, ping. Tidak bergantung pada Node atau Cloudflare
@@ -37,6 +41,10 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - `server/hub.ts` dan `server/room.ts` harus jalan di Node dan Cloudflare: jangan impor modul `node:`.
 - Field baru di `Room` yang harus bertahan saat server dijalankan ulang wajib ikut di `snapshot` dan `restore`.
 - Keacakan lewat parameter `rng`, jangan panggil `Math.random()` di logika game.
+- **Suara, animasi, dan ekspresi karakter tidak boleh membocorkan isi kartu.** Contoh: jangan beri suara khusus saat seseorang lewat 30 sebelum kartunya dibuka.
+- Tema visual dan suara: main kartu malam-malam di pos ronda (lampu, tikar, kentongan, gamelan, jangkrik). Efek baru harus cocok dengan tema itu.
+- Animasi harus mati saat `prefers-reduced-motion`, dan tidak boleh jadi satu-satunya cara menyampaikan informasi.
+- `svg()` di `dom.ts` hanya untuk teks tetap di kode, jangan pernah diisi data dari pemain.
 - Koin hanya angka virtual. Jangan tambahkan isi saldo, penarikan, atau pembayaran uang asli.
 - Tampilan dirancang untuk HP portrait dulu. Cek di 360x640 dan 390x664 (Safari iPhone).
 - `morph` di `src/ui/dom.ts` mempertahankan elemen lama. Beri `data-key` pada elemen daftar supaya animasinya benar, dan pakai `data-act` untuk tombol, bukan `addEventListener`.

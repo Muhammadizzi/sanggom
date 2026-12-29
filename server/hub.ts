@@ -196,8 +196,8 @@ function parse(text: string): Incoming {
         name: parseName(raw.name),
         config: {
           x1: parseCoins(c.x1, "Nilai x1"),
-          bandarCoins: parseCoins(c.bandarCoins, "Modal bandar"),
-          pemainCoins: parseCoins(c.pemainCoins, "Modal pemain"),
+          bandarCoins: parseCoins(c.bandarCoins, "Koin awal bandar"),
+          pemainCoins: parseCoins(c.pemainCoins, "Koin awal pemain"),
         },
       };
     }

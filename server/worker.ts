@@ -15,11 +15,29 @@ const PREFIX = "room:";
 const STALE_MS = 6 * 60 * 60_000;
 
 export default {
-  fetch(request, env) {
-    if (new URL(request.url).pathname !== WS_PATH) return env.ASSETS.fetch(request);
-    return env.LOBBY.get(env.LOBBY.idFromName("utama")).fetch(request);
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === WS_PATH) return env.LOBBY.get(env.LOBBY.idFromName("utama")).fetch(request);
+    return withPreview(await env.ASSETS.fetch(request), url);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Isi pratinjau link untuk WhatsApp dan lainnya: alamat gambar harus lengkap, dan judulnya menyebut kode room. */
+function withPreview(page: Response, url: URL): Response {
+  if (!page.headers.get("Content-Type")?.includes("text/html")) return page;
+  const code = url.searchParams.get("room")?.toUpperCase() ?? "";
+  const set = (content: string) => ({ element: (tag: Element) => void tag.setAttribute("content", content) });
+
+  const rewriter = new HTMLRewriter()
+    .on('meta[property="og:image"]', set(`${url.origin}/og.jpg`))
+    .on('meta[property="og:url"]', set(url.origin));
+  if (/^[A-Z]{4}$/.test(code)) {
+    rewriter
+      .on('meta[property="og:title"]', set(`Kamu diajak main SANGGOM di room ${code}`))
+      .on('meta[property="og:description"]', set("Tekan link ini, isi nama, dan langsung main di HP. Tanpa daftar."));
+  }
+  return rewriter.transform(page);
+}
 
 /**
  * Semua room ada di satu objek ini. Cloudflare bisa mematikannya kapan saja (misalnya saat deploy),

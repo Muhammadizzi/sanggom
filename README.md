@@ -24,6 +24,12 @@ Buka http://localhost:5173.
 
 Buka beberapa tab di browser laptop. Tiap tab dianggap orang yang berbeda.
 
+## Gambar link dan ikon
+
+`public/og.jpg` (gambar saat link dibagikan) dan ikon aplikasi dibuat dari `art/og.html` dan `art/icon.html`.
+Kalau tampilannya mau diubah: jalankan `npm run dev`, buka http://localhost:5173/art/og.html, lalu ambil
+screenshot seukuran halamannya (1200x630 untuk gambar link, 512x512 untuk ikon).
+
 ## Main lewat internet (Cloudflare Workers, gratis)
 
 Pengaturannya sudah ada di `wrangler.jsonc`. Di dashboard Cloudflare: **Workers & Pages**, **Create application**,

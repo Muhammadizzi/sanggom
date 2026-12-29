@@ -4,10 +4,14 @@ import "@fontsource/barlow-semi-condensed/700.css";
 import "./styles/main.css";
 import { GameClient } from "./net/client";
 import type { RoomView } from "./net/protocol";
-import { confirmDialog, rulesDialog, toast } from "./ui/dialogs";
+import { confirmDialog, installDialog, rulesDialog, toast } from "./ui/dialogs";
 import { el, morph } from "./ui/dom";
 import { renderHome, renderResuming } from "./ui/home";
+import { diffViews, type GameEvent } from "./ui/events";
+import { askInstall } from "./ui/install";
+import { animateCards, celebrate, flyCoins, moveLight, rememberCards, rollCoins } from "./ui/motion";
 import { renderRoom } from "./ui/room";
+import { play, setAmbience, toggleMuted, unlockSound } from "./ui/sound";
 
 const root = document.getElementById("app")!;
 /** Jeda setelah ambil kartu, supaya ketukan ganda tidak mengambil dua kartu. */
@@ -17,20 +21,30 @@ let view: RoomView | null = null;
 let online = true;
 let deadline = 0;
 let lastDraw = 0;
+let lastSecond = 0;
 
 const client = new GameClient({
   onState(next) {
     const wasActive = isYourMove(view);
     const firstView = view === null;
+    const events = diffViews(view, next);
+    const purses = new Map(view?.seats.map((s) => [s.id, s.coins]));
     view = next;
     online = true;
     deadline = performance.now() + (next.remainingMs ?? 0);
     if (firstView) {
       root.replaceChildren();
       window.scrollTo(0, 0);
+      setAmbience(true);
     }
     if (!wasActive && isYourMove(next)) navigator.vibrate?.(60);
+    const known = rememberCards(root);
     paint();
+    if (!document.hidden) {
+      animateCards(root, known, events);
+      rollCoins(root, purses);
+      react(events);
+    }
   },
   onConnection(isOnline) {
     online = isOnline;
@@ -49,11 +63,47 @@ function paint(): void {
   if (!view) return;
   const next = el("div", { id: "app" }, renderRoom(view, online));
   morph(root, next);
+  moveLight(root, view);
   tick();
+}
+
+/** Suara dan perayaan untuk tiap kejadian. */
+function react(events: readonly GameEvent[]): void {
+  // Dua orang bisa melakukan hal yang sama dalam satu pesan. Suaranya cukup sekali.
+  const played = new Set<string>();
+  for (const event of events) {
+    switch (event.t) {
+      case "buka":
+        play("buka");
+        if (event.kind === "murni") {
+          play("murni", 0.35);
+          navigator.vibrate?.([40, 60, 40, 60, 120]);
+          celebrate("MURNI", `${event.name} dapat 7 kartu tanpa raja`, true);
+        } else if (event.kind === "pas30") {
+          play("pas30", 0.35);
+          celebrate("30", `${event.name} pas 30`, false);
+        }
+        break;
+      case "koin":
+        play("koin", 0.1);
+        flyCoins(root, event.from, event.to);
+        break;
+      case "hasil": {
+        // Kartu istimewa punya lagunya sendiri, jadi lagu menang tidak ditumpuk.
+        const special = events.some((e) => e.t === "buka" && (e.kind === "murni" || e.kind === "pas30"));
+        if (!special) play(event.delta > 0 ? "menang" : "kalah", 0.45);
+        break;
+      }
+      default:
+        if (!played.has(event.t)) play(event.t);
+        played.add(event.t);
+    }
+  }
 }
 
 function showHome(): void {
   view = null;
+  setAmbience(false);
   root.replaceChildren(
     renderHome({
       invitedTo: new URLSearchParams(location.search).get("room")?.toUpperCase().slice(0, 4) || null,
@@ -71,8 +121,11 @@ function tick(): void {
   const text = root.querySelector<HTMLElement>("[data-timer-text]");
   if (bar) bar.style.transform = `scaleX(${left / view.durationMs})`;
   if (text) {
-    text.textContent = String(Math.ceil(left / 1000));
-    text.classList.toggle("urgent", left < 6000);
+    const second = Math.ceil(left / 1000);
+    text.textContent = String(second);
+    text.classList.toggle("urgent", second <= 5);
+    if (second !== lastSecond && second > 0 && second <= 5 && isYourMove(view)) play("detik");
+    lastSecond = second;
   }
 }
 setInterval(tick, 200);
@@ -97,6 +150,9 @@ async function share(): Promise<void> {
   toast(`Link disalin: ${url}`);
 }
 
+addEventListener("resize", () => view && moveLight(root, view));
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, unlockSound, { capture: true, passive: true });
+
 document.addEventListener("click", (event) => {
   const target = (event.target as Element).closest<HTMLElement>("[data-act]");
   if (!target || target.hasAttribute("disabled")) return;
@@ -106,6 +162,11 @@ document.addEventListener("click", (event) => {
       return rulesDialog();
     case "share":
       return void share();
+    case "sound":
+      toggleMuted();
+      return paint();
+    case "install":
+      return void askInstall().then((shown) => shown || installDialog());
     case "forget":
       client.leave();
       return showHome();

@@ -1,6 +1,8 @@
 import { CODE_LENGTH, DEFAULT_CONFIG, NAME_MAX, type ClientMessage } from "../net/protocol";
-import { el } from "./dom";
+import { el, svg } from "./dom";
 import { coins } from "./format";
+import { installButton } from "./install";
+import { cardWord } from "./motion";
 
 const NAME_KEY = "sanggom-nama";
 const savedName = () => {
@@ -28,12 +30,19 @@ function coinField(id: string, label: string, value: number): { row: HTMLElement
 
 /** Judul: tujuh huruf sebagai tujuh kartu, jumlah kartu maksimal di tangan. */
 export function titleHand(): HTMLElement {
+  return el("h1", { class: "title", "aria-label": "SANGGOM" }, cardWord("SANGGOM"));
+}
+
+/** Lampu gantung pos ronda di atas judul. */
+function hero(line: string, status = false): HTMLElement {
   return el(
-    "h1",
-    { class: "title", "aria-label": "SANGGOM" },
-    [..."SANGGOM"].map((letter, i) =>
-      el("span", { class: i % 2 ? "ink" : "red", style: `--i:${i - 3}`, "aria-hidden": "true" }, letter),
+    "div",
+    { class: "hero" },
+    svg(
+      '<svg viewBox="0 0 60 92" class="lamp" aria-hidden="true"><path d="M30 0v46" stroke="#5a6fa8" stroke-width="2.5"/><path d="M8 62c0-13 10-19 22-19s22 6 22 19z" fill="#d81b68"/><path d="M8 62h44v4H8z" fill="#8d0e42"/><circle cx="30" cy="70" r="9" fill="#ffe9a3"/><circle cx="30" cy="70" r="5" fill="#fff"/></svg>',
     ),
+    titleHand(),
+    el("p", status ? { role: "status" } : {}, line),
   );
 }
 
@@ -64,8 +73,8 @@ export function renderHome({ invitedTo, lastRoom, onEnter, onRejoin }: HomeOptio
   }) as HTMLInputElement;
 
   const x1 = coinField("x1", "Nilai x1", DEFAULT_CONFIG.x1);
-  const bandar = coinField("bandar-coins", "Modal bandar", DEFAULT_CONFIG.bandarCoins);
-  const pemain = coinField("pemain-coins", "Modal tiap pemain", DEFAULT_CONFIG.pemainCoins);
+  const bandar = coinField("bandar-coins", "Koin awal bandar", DEFAULT_CONFIG.bandarCoins);
+  const pemain = coinField("pemain-coins", "Koin awal pemain", DEFAULT_CONFIG.pemainCoins);
   const payouts = el("p", { class: "hint" });
   const showPayouts = () => {
     const n = digits(x1.input);
@@ -134,14 +143,19 @@ export function renderHome({ invitedTo, lastRoom, onEnter, onRejoin }: HomeOptio
   return el(
     "main",
     { class: "home" },
-    el("div", { class: "hero" }, titleHand(), el("p", {}, "Kumpulkan kartu sampai 30, jangan lewat. Kalahkan bandarnya.")),
+    hero("Kumpulkan kartu sampai 30, jangan lewat. Kalahkan bandarnya."),
     el(
       "div",
       { class: "home-body" },
       rejoin,
       form,
-      el("button", { class: "link", type: "button", "data-act": "rules" }, "Baca aturan main"),
-      el("p", { class: "hint" }, "Koin di game ini virtual, bukan uang asli."),
+      el(
+        "div",
+        { class: "home-links" },
+        el("button", { class: "link", type: "button", "data-act": "rules" }, "Baca aturan main"),
+        installButton(),
+      ),
+      el("p", { class: "hint" }, "Ini permainan kartu santai, bukan judi. Koin hanya untuk skor: tidak bisa dibeli atau diuangkan."),
     ),
   );
 }
@@ -151,7 +165,7 @@ export function renderResuming(code: string): HTMLElement {
   return el(
     "main",
     { class: "home" },
-    el("div", { class: "hero" }, titleHand(), el("p", { role: "status" }, `Menyambung ke room ${code}…`)),
+    hero(`Menyambung ke room ${code}…`, true),
     el("div", { class: "home-body" }, el("button", { class: "link", type: "button", "data-act": "forget" }, "Batal, kembali ke awal")),
   );
 }

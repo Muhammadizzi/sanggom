@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Sumber public/og.jpg (1200x630), gambar yang muncul saat link dibagikan. Cara membuat ulang: lihat README. -->
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      body { width: 1200px; height: 630px; overflow: hidden; position: relative; }
+      * { animation: none !important; }
+      .sky { height: 392px; position: relative; background:
+        radial-gradient(circle at 600px 92px, rgb(var(--lamp) / .62), rgb(var(--lamp) / .16) 230px, transparent 430px),
+        radial-gradient(circle at 120px 90px, #fff 2px, transparent 3px), radial-gradient(circle at 260px 210px, #9fb4e8 2px, transparent 3px),
+        radial-gradient(circle at 985px 70px, #fff 2.5px, transparent 3.5px), radial-gradient(circle at 1100px 220px, #9fb4e8 2px, transparent 3px),
+        radial-gradient(circle at 70px 300px, #9fb4e8 1.5px, transparent 2.5px), var(--night); }
+      body .sky .lamp { width: 92px; margin-left: -46px; }
+      body .sky .title { position: absolute; left: 0; right: 0; top: 142px; font-size: 128px; }
+      .mat { position: absolute; inset: 392px 0 0; background: radial-gradient(ellipse at 50% 0, rgb(var(--lit) / .75), transparent 62%), var(--tikar) var(--mat); }
+      .mat::before { content: ""; position: absolute; inset: 0 0 auto; height: 18px; background: var(--weave); background-size: 18px; }
+      .gang { position: absolute; left: 0; right: 0; top: 44px; display: flex; justify-content: center; gap: 26px; }
+      .gang .avatar { width: 112px; height: 112px; }
+      .line { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 35px; font-weight: 700; line-height: 1; }
+    </style>
+  </head>
+  <body>
+    <div class="sky"></div>
+    <div class="mat"><div class="gang"></div><p class="line">Kumpulkan kartu sampai 30. Main bareng teman di HP.</p></div>
+    <script type="module">
+      import "@fontsource/lilita-one/400.css";
+      import "@fontsource/barlow-semi-condensed/700.css";
+      import "../src/styles/main.css";
+      import { avatar } from "../src/ui/avatar";
+      import { renderResuming } from "../src/ui/home";
+      const hero = renderResuming("");
+      document.querySelector(".sky").append(hero.querySelector(".lamp"), hero.querySelector(".title"));
+      const gang = [[0, "senang"], [6, "biasa"], [1, "heboh"], [2, "biasa"], [5, "senang"], [4, "senang"]];
+      document.querySelector(".gang").append(...gang.map(([look, mood]) => avatar(look, mood)));
+      await document.fonts.ready;
+      document.body.dataset.ready = "1";
+    </script>
+  </body>
+</html>

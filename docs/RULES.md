@@ -58,11 +58,11 @@ Contoh dengan bandar 28:
 
 ## 6. Koin
 
-- Koin bersifat virtual dan tidak terhubung ke uang asli.
-- Saat membuat room, bandar menentukan nilai x1, modal bandar, dan modal pemain.
+- Koin hanya untuk skor. Tidak bisa dibeli, ditukar, atau diuangkan.
+- Saat membuat room, bandar menentukan nilai x1, koin awal bandar, dan koin awal pemain.
 - Urutan pembayaran: semua yang kalah bayar bandar dulu, lalu bandar membayar yang menang searah jarum jam.
 - *(keputusan teknis)* Kalau koin kurang, bayar sebanyak yang tersisa.
-- *(keputusan teknis)* Pemain yang koinnya habis menonton sampai bandar mengisi ulang modalnya. Kalau bandar yang habis, semua modal harus diulang dari awal.
+- *(keputusan teknis)* Pemain yang koinnya habis menonton sampai bandar mengisi ulang koinnya. Kalau bandar yang habis, semua koin diulang dari awal.
 
 ## 7. Batas waktu
 

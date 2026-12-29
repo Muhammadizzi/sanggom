@@ -51,6 +51,21 @@ export function rulesDialog(): void {
     ),
     el("p", {}, "Kalau hasilnya sama, bandar yang menang. Itu termasuk saat sama-sama lewat 30."),
     el("p", {}, "Pemain bisa saling melihat kartu. Kartu bandar tertutup sampai dibuka, dan bandar tidak bisa melihat kartu pemain."),
+    el("p", {}, "Koin hanya untuk skor. Tidak bisa dibeli, ditukar, atau diuangkan."),
+    el("div", { class: "actions" }, el("button", { class: "btn", "data-close": true }, "Tutup")),
+  ]);
+}
+
+export function installDialog(): void {
+  open([
+    el("h2", {}, "Pasang di layar HP"),
+    el(
+      "ol",
+      {},
+      el("li", {}, "Tekan tombol Bagikan di Safari (kotak dengan panah ke atas). Kalau tidak terlihat, buka menu titik tiga dulu."),
+      el("li", {}, "Pilih Tambah ke Layar Utama."),
+      el("li", {}, "Tekan Tambah. SANGGOM muncul seperti aplikasi biasa."),
+    ),
     el("div", { class: "actions" }, el("button", { class: "btn", "data-close": true }, "Tutup")),
   ]);
 }

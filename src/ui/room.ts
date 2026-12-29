@@ -1,9 +1,15 @@
 import { handTotal, isRaja, MAX_CARDS, TARGET } from "../game/hand";
 import { MAX_PEOPLE } from "../game/round";
 import type { RoomView, SeatView } from "../net/protocol";
+import { avatar, moodOf } from "./avatar";
 import { handRow, miniRow } from "./cards";
-import { el } from "./dom";
+import { el, icon } from "./dom";
 import { coins, resultLabel, signedCoins } from "./format";
+import { isMuted } from "./sound";
+
+const SPEAKER = "M3 9v6h4l5 5V4L7 9z";
+const SOUND_ON = `${SPEAKER}M15 8.2v1.9a2.5 2.5 0 0 1 0 3.8v1.9a4.3 4.3 0 0 0 0-7.6zM15 4v1.9a6.5 6.5 0 0 1 0 12.2V20a8.4 8.4 0 0 0 0-16z`;
+const SOUND_OFF = `${SPEAKER}M22 9.4 20.6 8 18 10.6 15.4 8 14 9.4l2.6 2.6L14 14.6l1.4 1.4 2.6-2.6 2.6 2.6 1.4-1.4-2.6-2.6z`;
 
 const button = (act: string, label: string, className = "btn", extra: Record<string, string | boolean> = {}) =>
   el("button", { class: className, type: "button", "data-act": act, ...extra }, label);
@@ -24,6 +30,16 @@ function topBar(view: RoomView): HTMLElement {
     { class: "top" },
     el("span", { class: "top-code" }, "Room ", el("b", {}, view.code)),
     el("span", { class: "top-x1" }, `x1 = ${coins(view.config.x1)}`),
+    el(
+      "button",
+      {
+        class: "link sound",
+        type: "button",
+        "data-act": "sound",
+        "aria-label": isMuted() ? "Nyalakan suara" : "Matikan suara",
+      },
+      icon(isMuted() ? SOUND_OFF : SOUND_ON, "speaker"),
+    ),
     button("rules", "Aturan", "link"),
     button("leave", "Keluar", "link"),
   );
@@ -33,8 +49,7 @@ function topBar(view: RoomView): HTMLElement {
 
 function lobby(view: RoomView): HTMLElement[] {
   const you = view.seats.find((s) => s.id === view.you)!;
-  const isBandar = you.role === "bandar";
-  const empty = MAX_PEOPLE - view.seats.length;
+  const empty = Math.max(0, MAX_PEOPLE - view.seats.length);
   return [
     el(
       "section",
@@ -48,19 +63,22 @@ function lobby(view: RoomView): HTMLElement[] {
         view.seats.map((s) =>
           el(
             "li",
-            { "data-key": s.id, class: s.role },
-            el("b", {}, s.name, s.id === view.you && " (kamu)"),
-            el("span", {}, s.role === "bandar" ? "Bandar" : s.connected ? "Pemain" : "Terputus"),
-            el("span", { class: "num" }, coins(s.coins)),
+            { "data-key": s.id },
+            avatar(s.look, s.connected ? "biasa" : "tidur"),
+            s.role === "bandar" && el("span", { class: "badge" }, "Bandar"),
+            el("b", {}, s.name),
+            el("span", { class: "sub" }, !s.connected ? "Terputus" : s.id === view.you ? "Kamu" : `${coins(s.coins)} koin`),
           ),
         ),
-        empty > 0 && el("li", { class: "empty", "data-key": "empty" }, `Masih muat ${empty} orang lagi`),
+        Array.from({ length: empty }, (_, i) =>
+          el("li", { class: "empty", "data-key": `kosong${i}` }, el("i"), el("span", { class: "sub" }, "Kosong")),
+        ),
       ),
     ),
     el(
       "section",
       { class: "dock" },
-      isBandar
+      you.role === "bandar"
         ? button("start", view.can.start ? "Bagikan kartu" : "Tunggu pemain masuk", "btn wide", { disabled: !view.can.start })
         : el("p", { class: "note" }, "Tunggu bandar membagikan kartu."),
     ),
@@ -69,21 +87,58 @@ function lobby(view: RoomView): HTMLElement[] {
 
 // ---------- Meja ----------
 
+/**
+ * Tempat duduk orang lain, searah jarum jam mulai dari sebelah kirimu.
+ * Kamu selalu di bawah, jadi giliran benar-benar berputar mengelilingi tikar.
+ */
+const PLACES: Record<number, string[]> = {
+  1: ["top"],
+  2: ["lt", "rt"],
+  3: ["lt", "top", "rt"],
+  4: ["lb", "lt", "rt", "rb"],
+  5: ["lb", "lt", "top", "rt", "rb"],
+};
+
+function around(view: RoomView): { seat: SeatView; place: string }[] {
+  const you = view.seats.findIndex((s) => s.id === view.you);
+  let others = [...view.seats.slice(you + 1), ...view.seats.slice(0, you)];
+  // Kursi orang yang keluar masih tampil sampai ronde selesai, jadi bisa sesaat lebih dari lima.
+  if (others.length > 5) others = others.filter((s) => s.inRound).slice(0, 5);
+  return others.map((seat, i) => ({ seat, place: PLACES[others.length]![i]! }));
+}
+
 function table(view: RoomView): HTMLElement[] {
   const you = view.seats.find((s) => s.id === view.you)!;
-  const bandar = view.seats[0]!;
-  const others = view.seats.filter((s) => s !== you && s !== bandar);
-  const picking = view.phase === "pilih";
   return [
     el(
       "section",
       { class: "felt" },
-      you !== bandar && tile(bandar, view),
+      el("div", { class: "glow", "aria-hidden": "true" }, el("div", { class: "light", "data-live": true })),
+      view.phase === "pilih"
+        ? portions(view)
+        : el("div", { class: "ring" }, around(view).map(({ seat, place }) => seatTile(seat, view, place)), pile(view)),
       statusStrip(view, you),
-      picking ? portions(view) : el("div", { class: "tiles" }, others.map((s) => tile(s, view))),
     ),
     dock(view, you),
   ];
+}
+
+function pile(view: RoomView): HTMLElement {
+  return el(
+    "div",
+    { class: "middle", "data-key": "middle" },
+    el(
+      "button",
+      {
+        class: `pile${view.can.draw ? " ready" : ""}`,
+        type: "button",
+        "data-act": "draw",
+        disabled: !view.can.draw,
+        "aria-label": view.can.draw ? "Ambil kartu dari tumpukan" : `Sisa tumpukan ${view.pileCount} kartu`,
+      },
+      el("b", {}, view.pileCount),
+    ),
+  );
 }
 
 function statusText(view: RoomView, you: SeatView): string {
@@ -107,39 +162,40 @@ function statusStrip(view: RoomView, you: SeatView): HTMLElement {
   const timed = view.remainingMs !== null && (view.phase === "pilih" || view.phase === "giliran" || view.durationMs! > 5000);
   return el(
     "div",
-    { class: `status${view.turnId === you.id || view.can.pick || view.can.reveal ? " yours" : ""}` },
-    el("div", { class: "pile", role: "img", "aria-label": `Sisa tumpukan ${view.pileCount} kartu` }, el("b", {}, view.pileCount)),
-    el(
-      "div",
-      { class: "status-main" },
-      el("p", { "aria-live": "polite" }, statusText(view, you)),
-      timed && el("div", { class: "timer", "data-key": `timer-${view.phase}` }, el("i", { "data-timer-bar": true })),
-    ),
+    { class: `status${isYours(view, you) ? " yours" : ""}` },
+    el("p", { "aria-live": "polite" }, statusText(view, you)),
     timed && el("span", { class: "seconds", "data-key": "seconds", "data-timer-text": true }),
+    timed &&
+      el("div", { class: "timer", "data-key": `timer-${view.phase}` }, el("i", { "data-timer-bar": true, "data-live": true })),
   );
 }
 
+const isYours = (view: RoomView, you: SeatView) => view.turnId === you.id || view.can.pick || view.can.reveal;
+
 function portions(view: RoomView): HTMLElement {
-  const names = new Map(view.seats.map((s) => [s.id, s.id === view.you ? "Kamu" : s.name]));
+  const owners = new Map(view.seats.map((s) => [s.id, s]));
   return el(
     "div",
     { class: "portions" },
-    view.portions.map((takenBy, i) =>
-      el(
+    view.portions.map((takenBy, i) => {
+      const owner = takenBy ? owners.get(takenBy) : undefined;
+      const name = owner && (owner.id === view.you ? "Kamu" : owner.name);
+      return el(
         "button",
         {
-          class: `portion${takenBy ? " taken" : ""}`,
+          class: `portion${owner ? " taken" : ""}${takenBy === view.you ? " yours" : ""}`,
           type: "button",
           "data-act": "pick",
           "data-arg": i,
           "data-key": `portion${i}`,
           disabled: !view.can.pick || takenBy !== null,
-          "aria-label": takenBy ? `Porsi ${i + 1}, diambil ${names.get(takenBy)}` : `Ambil porsi ${i + 1}`,
+          "aria-label": owner ? `Porsi ${i + 1}, diambil ${name}` : `Ambil porsi ${i + 1}`,
         },
         el("span", { class: "fan" }, el("i"), el("i"), el("i")),
-        el("span", { class: "portion-name" }, takenBy ? (names.get(takenBy) ?? "") : ""),
-      ),
-    ),
+        owner && el("span", { class: "owner", "data-key": "owner" }, avatar(owner.look, "santai")),
+        el("span", { class: "portion-name" }, name ?? ""),
+      );
+    }),
   );
 }
 
@@ -149,37 +205,45 @@ function outcomeClass(seat: SeatView): string {
   return seat.delta > 0 ? " win" : seat.delta < 0 ? " lose" : "";
 }
 
-function tile(seat: SeatView, view: RoomView): HTMLElement {
+function seatTile(seat: SeatView, view: RoomView, place: string): HTMLElement {
   const isTurn = seat.id === view.turnId;
   const canRefill =
     view.phase === "selesai" && view.you === view.seats[0]!.id && seat.role === "pemain" && seat.coins === 0 && seat.connected;
 
   let state = "";
-  if (!seat.inRound) state = seat.coins === 0 ? "koin habis" : "ikut ronde depan";
-  else if (view.phase === "pilih" && seat.role === "bandar") state = "dapat porsi terakhir";
-  else if (view.phase === "giliran") state = isTurn ? "sedang main" : seat.done ? "sudah" : "";
+  if (!seat.connected) state = "terputus";
+  else if (!seat.inRound) state = seat.coins === 0 ? "koin habis" : "ikut ronde depan";
+  else if (view.phase === "giliran") state = isTurn ? "sedang main" : seat.done ? "sudah" : "menunggu";
 
-  const value = seat.result ? resultLabel(seat.result) : seat.cards ? String(handTotal(seat.cards)) : "";
   return el(
     "article",
-    { class: `tile ${seat.role}${isTurn ? " turn" : ""}${outcomeClass(seat)}`, "data-key": seat.id },
+    { class: `seat at-${place}${isTurn ? " turn" : ""}${outcomeClass(seat)}`, "data-key": seat.id },
     el(
       "div",
-      { class: "tile-head" },
-      el("b", { class: "tile-name" }, seat.name),
-      seat.role === "bandar" && el("span", { class: "badge" }, "Bandar"),
-      value && el("span", { class: `tile-total${seat.result ? ` ${seat.result.kind}` : ""}` }, value),
+      { class: "seat-who" },
+      el(
+        "div",
+        { class: "seat-face" },
+        avatar(seat.look, moodOf(seat, view)),
+        seat.role === "bandar" && el("span", { class: "badge" }, "Bandar"),
+      ),
+      el(
+        "div",
+        { class: "seat-id" },
+        el("b", {}, seat.name),
+        el("span", { class: "num", "data-purse": seat.id, "data-coins": seat.coins }, coins(seat.coins)),
+      ),
+      seat.cards && !seat.result && el("span", { class: "seat-total" }, handTotal(seat.cards)),
     ),
     miniRow(seat.cards, seat.cardCount),
     el(
       "div",
-      { class: "tile-foot" },
-      el("span", { class: seat.connected ? "num" : "gone" }, seat.connected ? coins(seat.coins) : "terputus"),
+      { class: "seat-note" },
+      seat.result && el("span", { class: `result ${seat.result.kind}`, "data-key": "result" }, resultLabel(seat.result)),
       canRefill
-        ? button("refill", "Isi modal", "btn small", { "data-arg": seat.id })
-        : seat.delta !== null
-          ? el("span", { class: "delta" }, signedCoins(seat.delta))
-          : state && el("span", {}, state),
+        ? button("refill", "Isi koin", "btn small", { "data-arg": seat.id, "data-key": "refill" })
+        : seat.delta !== null && el("span", { class: "delta", "data-key": "delta" }, seat.delta === 0 ? "impas" : signedCoins(seat.delta)),
+      state && !canRefill && el("span", { class: seat.connected ? "" : "gone", "data-key": "state" }, state),
     ),
   );
 }
@@ -191,7 +255,7 @@ function dock(view: RoomView, you: SeatView): HTMLElement {
   const total = handTotal(cards);
   return el(
     "section",
-    { class: `dock${outcomeClass(you)}` },
+    { class: `dock${outcomeClass(you)}${isYours(view, you) ? " turn" : ""}` },
     el(
       "div",
       { class: "dock-head" },
@@ -203,10 +267,11 @@ function dock(view: RoomView, you: SeatView): HTMLElement {
       ),
       el(
         "div",
-        { class: "purse" },
-        el("b", {}, coins(you.coins)),
+        { class: "purse", "data-purse": you.id },
+        el("b", { "data-coins": you.coins }, coins(you.coins)),
         el("span", {}, you.role === "bandar" ? "koin bandar" : "koin kamu"),
       ),
+      avatar(you.look, moodOf(you, view)),
     ),
     cards.length > 0 && handRow(cards),
     el("div", { class: "dock-actions" }, ...dockActions(view, you)),
@@ -219,7 +284,7 @@ function handNote(view: RoomView, you: SeatView, total: number): string {
   if (total > TARGET) return "lewat 30";
   if (total === TARGET) return "pas 30";
   const left = MAX_CARDS - cards.length;
-  if (view.can.draw && cards.length >= 4 && !cards.some(isRaja)) return `belum ada raja, ${left} kartu lagi murni`;
+  if (view.can.draw && cards.length >= 4 && !cards.some(isRaja)) return `${left} kartu lagi murni`;
   return "total kartumu";
 }
 
@@ -241,14 +306,14 @@ function dockActions(view: RoomView, you: SeatView): HTMLElement[] {
       next = el(
         "p",
         { class: "note" },
-        you.coins === 0 ? "Koinmu habis. Minta bandar mengisi modalmu." : "Tunggu bandar membagikan kartu lagi.",
+        you.coins === 0 ? "Koinmu habis. Minta bandar mengisinya lagi." : "Tunggu bandar membagikan kartu lagi.",
       );
     } else if (you.coins === 0) {
-      next = button("resetCoins", "Koin bandar habis. Ulang semua modal", "btn");
+      next = button("resetCoins", "Koin bandar habis. Ulang semua koin", "btn");
     } else if (view.can.start) {
       next = button("start", "Bagikan kartu lagi", "btn");
     } else {
-      next = el("p", { class: "note" }, "Tidak ada pemain yang siap. Isi modal pemain atau ajak teman lain.");
+      next = el("p", { class: "note" }, "Tidak ada pemain yang siap. Isi koin pemain atau ajak teman lain.");
     }
     return summary ? [summary, next] : [next];
   }

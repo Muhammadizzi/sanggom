@@ -34,7 +34,11 @@ const keyOf = (node: Node) => (node instanceof Element ? node.getAttribute("data
  * Akibatnya tombol yang sedang ditekan tidak hilang, dan animasi hanya jalan untuk kartu yang baru muncul.
  */
 export function morph(from: Element, to: Element): void {
-  for (const { name } of [...from.attributes]) if (!to.hasAttribute(name)) from.removeAttribute(name);
+  // data-live: gayanya diatur langsung oleh kode (hitungan waktu, cahaya), jadi jangan disentuh.
+  const live = from.hasAttribute("data-live") && to.hasAttribute("data-live");
+  for (const { name } of [...from.attributes]) {
+    if (!to.hasAttribute(name) && !(live && name === "style")) from.removeAttribute(name);
+  }
   for (const { name, value } of [...to.attributes]) {
     if (from.getAttribute(name) !== value) from.setAttribute(name, value);
   }
@@ -61,4 +65,11 @@ export function morph(from: Element, to: Element): void {
   result.forEach((node, i) => {
     if (from.childNodes[i] !== node) from.insertBefore(node, from.childNodes[i] ?? null);
   });
+}
+
+/** Gambar SVG dari teks tetap di kode. Jangan pernah isi dengan data dari pemain. */
+export function svg(markup: string): SVGElement {
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  return template.content.firstElementChild as SVGElement;
 }
