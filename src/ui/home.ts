@@ -1,15 +1,26 @@
-import { CODE_LENGTH, DEFAULT_CONFIG, NAME_MAX, type ClientMessage } from "../net/protocol";
+import { MAX_PEOPLE } from "../game/round";
+import { CODE_LENGTH, DEFAULT_CONFIG, NAME_MAX, type BotSetup, type ClientMessage } from "../net/protocol";
 import { el, svg } from "./dom";
 import { coins } from "./format";
 import { installButton } from "./install";
 import { cardWord } from "./motion";
 
+type Mode = "bot" | "create" | "join";
+
 const NAME_KEY = "sanggom-nama";
-const savedName = () => {
+const MODE_KEY = "sanggom-mode";
+const recall = (key: string) => {
   try {
-    return localStorage.getItem(NAME_KEY) ?? "";
+    return localStorage.getItem(key) ?? "";
   } catch {
     return "";
+  }
+};
+const remember = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Mode privat: pilihan tidak diingat, game tetap jalan.
   }
 };
 
@@ -26,6 +37,65 @@ function coinField(id: string, label: string, value: number): { row: HTMLElement
     input.value = input.value.trim() === "" ? "" : coins(digits(input));
   });
   return { row: el("div", { class: "field coin" }, el("label", { for: id }, label), input), input };
+}
+
+/** Dua atau tiga pilihan berdampingan. */
+function segmented<T extends string>(
+  name: string,
+  legend: string,
+  options: [T, string][],
+  selected: T,
+  onChange: (value: T) => void,
+): HTMLElement {
+  return el(
+    "fieldset",
+    { class: `choice n${options.length}` },
+    el("legend", { class: "sr" }, legend),
+    options.flatMap(([value, label]) => {
+      const id = `${name}-${value}`;
+      const radio = el("input", { type: "radio", name, id, checked: value === selected });
+      radio.addEventListener("change", () => onChange(value));
+      return [radio, el("label", { for: id }, label)];
+    }),
+  );
+}
+
+/** Pengaturan lawan bot: peran kamu dan jumlah bot. */
+function botPanel(): { panel: HTMLElement; read: () => BotSetup } {
+  const setup: BotSetup = { count: 3, role: "pemain" };
+  const max = MAX_PEOPLE - 1;
+  const number = el("output", { class: "count" });
+  const hint = el("p", { class: "hint", "aria-live": "polite" });
+  const less = el("button", { class: "step", type: "button", "aria-label": "Kurangi bot" }, "−");
+  const more = el("button", { class: "step", type: "button", "aria-label": "Tambah bot" }, "+");
+  const show = () => {
+    number.textContent = String(setup.count);
+    less.toggleAttribute("disabled", setup.count <= 1);
+    more.toggleAttribute("disabled", setup.count >= max);
+    if (setup.role === "bandar") hint.textContent = "Kamu bandarnya. Semua bot melawan kamu.";
+    else if (setup.count === 1) hint.textContent = "Kamu sendirian melawan bandar bot.";
+    else hint.textContent = `Satu bot jadi bandar, ${setup.count - 1} lainnya satu tim denganmu.`;
+  };
+  const step = (by: number) => () => {
+    setup.count = Math.min(max, Math.max(1, setup.count + by));
+    show();
+  };
+  less.addEventListener("click", step(-1));
+  more.addEventListener("click", step(1));
+  show();
+
+  const role = segmented<BotSetup["role"]>("role", "Kamu jadi apa?", [["pemain", "Pemain"], ["bandar", "Bandar"]], setup.role, (r) => {
+    setup.role = r;
+    show();
+  });
+  const panel = el(
+    "div",
+    { class: "panel" },
+    el("div", { class: "field coin" }, el("span", {}, "Kamu jadi"), role),
+    el("div", { class: "field coin" }, el("span", {}, "Jumlah bot"), el("div", { class: "stepper" }, less, number, more)),
+    hint,
+  );
+  return { panel, read: () => ({ ...setup }) };
 }
 
 /** Judul: tujuh huruf sebagai tujuh kartu, jumlah kartu maksimal di tangan. */
@@ -59,7 +129,7 @@ export function renderHome({ invitedTo, lastRoom, onEnter, onRejoin }: HomeOptio
     maxlength: NAME_MAX,
     autocomplete: "nickname",
     placeholder: "Nama kamu",
-    value: savedName(),
+    value: recall(NAME_KEY),
   }) as HTMLInputElement;
   const code = el("input", {
     id: "code",
@@ -83,56 +153,51 @@ export function renderHome({ invitedTo, lastRoom, onEnter, onRejoin }: HomeOptio
   x1.input.addEventListener("input", showPayouts);
   showPayouts();
 
-  const joinPanel = el("div", { class: "panel" }, el("div", { class: "field" }, el("label", { for: "code" }, "Kode room"), code));
-  const createPanel = el("div", { class: "panel" }, x1.row, bandar.row, pemain.row, payouts);
+  const bots = botPanel();
+  const panels: Record<Mode, HTMLElement> = {
+    bot: bots.panel,
+    create: el("div", { class: "panel" }, x1.row, bandar.row, pemain.row, payouts),
+    join: el("div", { class: "panel" }, el("div", { class: "field" }, el("label", { for: "code" }, "Kode room"), code)),
+  };
   const submit = el("button", { class: "btn wide", type: "submit" });
+  const labels: Record<Mode, string> = { bot: "Mulai main", create: "Buat room", join: "Masuk room" };
 
-  let mode: "join" | "create" = invitedTo ? "join" : "create";
-  const setMode = (next: typeof mode) => {
+  const last = recall(MODE_KEY);
+  let mode: Mode = invitedTo ? "join" : last === "create" || last === "join" ? last : "bot";
+  const setMode = (next: Mode) => {
     mode = next;
-    joinPanel.hidden = mode !== "join";
-    createPanel.hidden = mode !== "create";
-    submit.textContent = mode === "join" ? "Masuk room" : "Buat room";
+    for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== mode;
+    submit.textContent = labels[mode];
   };
-  const choice = (value: typeof mode, label: string) => {
-    const radio = el("input", { type: "radio", name: "mode", id: `mode-${value}`, checked: mode === value });
-    radio.addEventListener("change", () => setMode(value));
-    return [radio, el("label", { for: `mode-${value}` }, label)];
-  };
+  setMode(mode);
 
   const form = el(
     "form",
     { class: "home-form", novalidate: true },
     el("div", { class: "field" }, el("label", { for: "name" }, "Nama"), name),
-    el(
-      "fieldset",
-      { class: "choice" },
-      el("legend", { class: "sr" }, "Mau apa?"),
-      choice("create", "Jadi bandar"),
-      choice("join", "Jadi pemain"),
-    ),
-    createPanel,
-    joinPanel,
+    segmented<Mode>("mode", "Mau main apa?", [["bot", "Lawan bot"], ["create", "Buat room"], ["join", "Masuk room"]], mode, setMode),
+    Object.values(panels),
     submit,
   );
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    try {
-      localStorage.setItem(NAME_KEY, name.value.trim());
-    } catch {
-      // Mode privat: nama tidak diingat, game tetap jalan.
-    }
+    remember(NAME_KEY, name.value.trim());
+    if (!invitedTo) remember(MODE_KEY, mode);
     (document.activeElement as HTMLElement | null)?.blur();
-    if (mode === "join") onEnter({ t: "join", code: code.value, name: name.value });
-    else {
-      onEnter({
-        t: "create",
-        name: name.value,
-        config: { x1: digits(x1.input), bandarCoins: digits(bandar.input), pemainCoins: digits(pemain.input) },
-      });
+    switch (mode) {
+      case "bot":
+        // Main sendirian tidak perlu repot isi nama.
+        return onEnter({ t: "create", name: name.value.trim() || "Aku", config: DEFAULT_CONFIG, bots: bots.read() });
+      case "create":
+        return onEnter({
+          t: "create",
+          name: name.value,
+          config: { x1: digits(x1.input), bandarCoins: digits(bandar.input), pemainCoins: digits(pemain.input) },
+        });
+      case "join":
+        return onEnter({ t: "join", code: code.value, name: name.value });
     }
   });
-  setMode(mode);
 
   let rejoin: HTMLElement | null = null;
   if (lastRoom && lastRoom !== invitedTo) {

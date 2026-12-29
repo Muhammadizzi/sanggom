@@ -1,5 +1,5 @@
-import { RuleError } from "../src/game/round";
-import { CODE_LENGTH, COIN_MAX, NAME_MAX, type RoomConfig, type ServerMessage } from "../src/net/protocol";
+import { MAX_PEOPLE, RuleError } from "../src/game/round";
+import { CODE_LENGTH, COIN_MAX, NAME_MAX, type BotSetup, type RoomConfig, type ServerMessage } from "../src/net/protocol";
 import { secureRng } from "../src/utils/random";
 import { Room, type RoomAction, type RoomSnapshot } from "./room";
 
@@ -89,7 +89,10 @@ export class Hub {
           const code = this.newCode();
           const room = new Room(code, message.config, secureRng, this.hooks(code));
           this.rooms.set(code, room);
-          enter(room, room.join(message.name, send));
+          const member = room.join(message.name, send);
+          if (message.bots) room.seatBots(message.bots);
+          enter(room, member);
+          if (message.bots) room.handle(member.id, { t: "start" });
           return;
         }
         case "join": {
@@ -174,7 +177,7 @@ export class Hub {
 }
 
 type Incoming =
-  | { t: "create"; name: string; config: RoomConfig }
+  | { t: "create"; name: string; config: RoomConfig; bots?: BotSetup }
   | { t: "join"; code: string; name: string }
   | { t: "resume"; code: string; token: string }
   | { t: "ping" }
@@ -199,6 +202,7 @@ function parse(text: string): Incoming {
           bandarCoins: parseCoins(c.bandarCoins, "Koin awal bandar"),
           pemainCoins: parseCoins(c.pemainCoins, "Koin awal pemain"),
         },
+        bots: raw.bots === undefined ? undefined : parseBots(raw.bots),
       };
     }
     case "join":
@@ -208,7 +212,9 @@ function parse(text: string): Incoming {
     case "pick":
       return { t: "pick", portion: Number(raw.portion) };
     case "refill":
-      return { t: "refill", id: String(raw.id) };
+    case "removeBot":
+      return { t: raw.t, id: String(raw.id) };
+    case "addBot":
     case "start":
     case "draw":
     case "stand":
@@ -220,6 +226,14 @@ function parse(text: string): Incoming {
     default:
       throw new RuleError("Pesan tidak dikenali.");
   }
+}
+
+function parseBots(value: unknown): BotSetup {
+  const { count, role } = Object(value) as Record<string, unknown>;
+  if (!Number.isInteger(count) || Number(count) < 1 || Number(count) >= MAX_PEOPLE) {
+    throw new RuleError(`Jumlah bot harus 1 sampai ${MAX_PEOPLE - 1}.`);
+  }
+  return { count: Number(count), role: role === "bandar" ? "bandar" : "pemain" };
 }
 
 function parseName(value: unknown): string {

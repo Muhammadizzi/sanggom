@@ -171,10 +171,15 @@ document.addEventListener("click", (event) => {
       client.leave();
       return showHome();
     case "leave": {
-      const isBandar = view?.seats[0]?.id === view?.you;
+      const isHost = view?.host === view?.you;
+      const alone = isHost && view?.seats.every((s) => s.bot || s.id === view?.you);
       return confirmDialog(
-        "Keluar dari room?",
-        isBandar ? "Kamu bandar, jadi room ini ditutup untuk semua orang." : "Kursi dan koinmu di room ini akan hilang.",
+        alone ? "Berhenti main?" : "Keluar dari room?",
+        alone
+          ? "Permainan ini berakhir dan koinmu tidak disimpan."
+          : isHost
+            ? "Kamu yang membuat room ini, jadi room ditutup untuk semua orang."
+            : "Kursi dan koinmu di room ini akan hilang.",
         "Keluar",
         () => {
           client.leave();
@@ -190,12 +195,14 @@ document.addEventListener("click", (event) => {
     case "pick":
       return void client.send({ t: "pick", portion: Number(arg) });
     case "refill":
-      return void client.send({ t: "refill", id: arg });
+    case "removeBot":
+      return void client.send({ t: target.dataset.act, id: arg });
     case "stand":
       // Tombol Sudah muncul di tempat yang sama dengan Ambil kartu saat nilai sudah 30 atau lebih.
       if (performance.now() - lastDraw < DRAW_PAUSE_MS) return;
       return void client.send({ t: "stand" });
     case "start":
+    case "addBot":
     case "reveal":
     case "resetCoins":
       return void client.send({ t: target.dataset.act });

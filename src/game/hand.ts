@@ -26,9 +26,12 @@ export function handTotal(cards: readonly Card[]): number {
 }
 
 export function evaluateHand(cards: readonly Card[]): HandResult {
-  const total = handTotal(cards);
+  return classify(handTotal(cards), cards.length, cards.some(isRaja));
+}
+
+export function classify(total: number, count: number, hasRaja: boolean): HandResult {
   if (total > TARGET) return { total, kind: "lewat" };
-  if (cards.length === MAX_CARDS && !cards.some(isRaja)) return { total, kind: "murni" };
+  if (count === MAX_CARDS && !hasRaja) return { total, kind: "murni" };
   if (total === TARGET) return { total, kind: "pas30" };
   return { total, kind: "biasa" };
 }

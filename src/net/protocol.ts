@@ -21,8 +21,16 @@ export interface RoomConfig {
 export const DEFAULT_CONFIG: RoomConfig = { x1: 1000, bandarCoins: 20000, pemainCoins: 8000 };
 export const COIN_MAX = 100_000_000;
 
+export interface BotSetup {
+  /** Termasuk bandar, kalau bandarnya bot. */
+  count: number;
+  /** Peran orang yang membuat room. */
+  role: "bandar" | "pemain";
+}
+
 export type ClientMessage =
-  | { t: "create"; name: string; config: RoomConfig }
+  /** Dengan `bots`, room langsung diisi bot dan ronde pertama langsung mulai. */
+  | { t: "create"; name: string; config: RoomConfig; bots?: BotSetup }
   | { t: "join"; code: string; name: string }
   | { t: "resume"; code: string; token: string }
   | { t: "start" }
@@ -31,6 +39,8 @@ export type ClientMessage =
   | { t: "stand" }
   | { t: "reveal" }
   | { t: "refill"; id: string }
+  | { t: "addBot" }
+  | { t: "removeBot"; id: string }
   | { t: "resetCoins" }
   | { t: "leave" }
   /** Tanda masih tersambung. Dijawab dengan pong. */
@@ -51,6 +61,7 @@ export interface SeatView {
   /** Nomor karakter hewan, lihat src/ui/avatar.ts. */
   look: number;
   role: "bandar" | "pemain";
+  bot: boolean;
   coins: number;
   connected: boolean;
   /** false = menunggu ronde berikutnya atau koinnya habis. */
@@ -69,6 +80,8 @@ export interface SeatView {
 export interface RoomView {
   code: string;
   you: string;
+  /** Pembuat room. Dia yang memulai ronde dan mengatur bot. Bandarnya dia sendiri atau bot. */
+  host: string;
   config: RoomConfig;
   roundNo: number;
   phase: "lobby" | RoundPhase;

@@ -19,6 +19,7 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - `src/game/hand.ts`: nilai kartu, pas 30, murni
 - `src/game/settle.ts`: siapa menang dan berapa koin yang pindah
 - `src/game/round.ts`: alur ronde (pilih, giliran, buka, selesai)
+- `src/game/bot.ts`: cara berpikir bot dan nama-namanya
 - `src/net/protocol.ts`: bentuk pesan antara HP dan server
 - `src/net/client.ts`: koneksi WebSocket di browser, termasuk sambung ulang
 - `src/ui/`: tampilan
@@ -36,6 +37,8 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 ## Aturan kerja
 
 - **Kartu bandar tidak boleh terkirim ke pemain sebelum dibuka, dan kartu pemain tidak boleh terkirim ke bandar.** Semua data keluar lewat `Room.viewFor`. Kalau menambah field di sana, pastikan tidak membocorkan kartu atau tanda "lewat 30".
+- **Bot tidak boleh curang.** `wantsCard` hanya menerima `RoomView` dari `viewFor` milik bot itu. Jangan pernah memberinya `Round` atau isi tumpukan.
+- Pembuat room (`view.host`) dan bandar (`seats[0]`) bisa orang yang berbeda, karena bandar bisa bot.
 - Server yang menentukan semuanya. Tampilan hanya mengirim niat (`draw`, `stand`, `pick`) dan menggambar `RoomView`.
 - `src/game` dan `src/core` tanpa DOM, tanpa jaringan, tanpa jam. Fungsinya mengembalikan state baru.
 - `server/hub.ts` dan `server/room.ts` harus jalan di Node dan Cloudflare: jangan impor modul `node:`.

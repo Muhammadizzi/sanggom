@@ -158,7 +158,12 @@ button { touch-action: manipulation; cursor: pointer; }
 .panel { display: grid; gap: 10px; }
 .hint { color: var(--soft); font-size: 1rem; }
 
+.stepper { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; height: 48px; border-radius: 12px; background: var(--mat-dark); }
+.count { text-align: center; font: 400 1.6rem/1 var(--display); }
+.step { height: 48px; padding: 0; border: 0; background: none; font-weight: 700; font-size: 1.7rem; line-height: 1; }
+.step:disabled { opacity: 0.35; cursor: default; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 4px; border: 0; border-radius: 12px; background: var(--mat-dark); }
+.choice.n3 { grid-template-columns: repeat(3, 1fr); }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice label { display: grid; place-items: center; min-height: 44px; border-radius: 9px; font-weight: 700; cursor: pointer; }
 .choice input:checked + label { background: var(--paper); color: var(--ink); }
@@ -175,12 +180,15 @@ button { touch-action: manipulation; cursor: pointer; }
   color: var(--soft);
 }
 .top b { color: var(--paper); letter-spacing: 0.06em; }
+.top .link { padding: 0 4px; }
+.top-code { margin-left: -4px; }
 .top-code, .top-x1 { white-space: nowrap; }
 .top-x1 { margin-right: auto; }
 .sound { display: grid; place-items: center; width: 44px; }
 .speaker { width: 24px; height: 24px; fill: currentColor; }
 .offline { padding: 6px var(--pad); background: var(--pink); color: var(--paper); text-align: center; }
 .badge { padding: 0 7px; border-radius: 6px; background: var(--yellow); color: var(--ink); font-weight: 700; font-size: 0.82rem; line-height: 1.35; }
+.badge.bot { background: var(--soft); }
 .sub { color: var(--soft); font-size: 0.95rem; }
 
 /* Karakter */
@@ -226,7 +234,9 @@ button { touch-action: manipulation; cursor: pointer; }
 .people b { max-width: 100%; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people .badge + b { margin-top: 0; }
 .people .empty { animation: none; }
-.people .empty i { width: 66px; height: 66px; margin: 7px 5px 3px; border: 2px dashed rgb(201 216 247 / 0.45); border-radius: 50%; }
+.people .empty button { display: grid; justify-items: center; padding: 0; border: 0; background: none; }
+.people .link.sub { min-height: 32px; }
+.people .empty i { display: grid; place-items: center; font: 400 1.9rem/1 var(--display); color: var(--soft); width: 66px; height: 66px; margin: 7px 5px 3px; border: 2px dashed rgb(201 216 247 / 0.45); border-radius: 50%; }
 @keyframes arrive {
   from { transform: translateY(26px) scale(.5); opacity: 0; }
 }
@@ -289,7 +299,9 @@ button { touch-action: manipulation; cursor: pointer; }
 .seat-face .avatar { width: 48px; height: 48px; border-radius: 50%; transition: box-shadow 0.25s; }
 .seat.turn .seat-face .avatar { box-shadow: 0 0 0 4px var(--yellow); }
 .seat-face .badge { position: absolute; bottom: -11px; padding: 0 5px; font-size: 0.78rem; line-height: 1.25; }
-.seat-who:has(.badge) { margin-bottom: 9px; }
+.seat-who:has(.badge:not(.bot)) { margin-bottom: 9px; }
+.seat-face .badge.bot { bottom: auto; top: -5px; left: -6px; }
+.at-rt .badge.bot, .at-rb .badge.bot { left: auto; right: -6px; }
 .seat-id { flex: 1; min-width: 0; display: grid; line-height: 1.2; }
 .seat-id b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat-id .num { justify-self: start; font-size: 0.95rem; color: var(--soft); }
@@ -466,7 +478,12 @@ button { touch-action: manipulation; cursor: pointer; }
   .outcome { padding: 4px 12px; font-size: 1.15rem; }
 }
 
+/* Ruang sempit: "Ronde selesai" sudah jelas dari hasil di bawahnya. */
+@media (max-height: 680px) {
+  .status.idle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-height: 650px) {
+  .top { gap: 6px; }
   .felt { gap: 3px; padding-block: 5px; }
 }
 

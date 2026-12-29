@@ -6,7 +6,7 @@ Bagian yang ditandai *(keputusan teknis)* tidak berasal dari aturan asli, tapi d
 ## 1. Gambaran umum
 
 - Mirip adu besar angka: kumpulkan kartu sampai nilainya sedekat mungkin ke **30**, tidak boleh lewat.
-- Satu **bandar** (pembuat room, tetap sepanjang permainan) melawan 1 sampai 5 **pemain**. Maksimal 6 orang termasuk bandar.
+- Satu **bandar** (pembuat room, atau bot kalau pembuatnya memilih jadi pemain; tetap sepanjang permainan) melawan 1 sampai 5 **pemain**. Maksimal 6 orang termasuk bandar.
 - Tiap pemain diadu dengan bandar, bukan dengan pemain lain.
 - Pemain boleh bekerja sama: mereka saling melihat isi kartu. Bandar tidak bisa melihat kartu pemain, dan pemain tidak bisa melihat kartu bandar. Tukar kartu tidak boleh.
 
@@ -70,10 +70,19 @@ Contoh dengan bandar 28:
 - Giliran: 30 detik, lalu otomatis "sudah". *(keputusan teknis)* Hitungan diulang tiap kali mengambil kartu.
 - *(keputusan teknis)* Bandar membuka kartu: 15 detik, lalu terbuka otomatis.
 
-## 8. Kasus khusus *(keputusan teknis)*
+## 8. Bot *(keputusan teknis)*
+
+- Mode **lawan bot**: pilih jadi pemain atau bandar, dengan 1 sampai 5 bot. Kalau jadi pemain, satu bot menjadi bandar dan sisanya satu tim.
+- Di room biasa, pembuat room bisa mengisi kursi kosong dengan bot sebelum ronde pertama.
+- Bot mengikuti semua aturan yang sama, dan hanya memakai informasi yang boleh dilihat orang di posisinya.
+- Kalau room penuh dan ada orang masuk, satu bot (bukan bandar) mengalah untuknya.
+- Pembuat room yang memulai ronde, mengisi koin, dan mengatur bot, walaupun bandarnya bot.
+- Bot pemain yang koinnya habis mengisi sendiri. Kalau bandar bot habis, semua koin diulang dari awal.
+
+## 9. Kasus khusus *(keputusan teknis)*
 
 - Total sudah 30 atau lebih: tidak bisa ambil kartu lagi, tapi tetap harus menekan "sudah" supaya orang lain tidak tahu.
 - Tumpukan tidak mungkin habis: 6 orang x 7 kartu = 42 dari 52 kartu.
 - Masuk room di tengah ronde: ikut mulai ronde berikutnya.
 - Koneksi putus: kursinya disimpan, dan gilirannya ikut batas waktu biasa.
-- Bandar menutup room, atau terputus lebih dari 15 menit: room ditutup.
+- Pembuat room keluar, atau terputus lebih dari 15 menit: room ditutup.

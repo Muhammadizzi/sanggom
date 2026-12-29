@@ -28,7 +28,12 @@ function topBar(view: RoomView): HTMLElement {
   return el(
     "header",
     { class: "top" },
-    el("span", { class: "top-code" }, "Room ", el("b", {}, view.code)),
+    el(
+      "button",
+      { class: "link top-code", type: "button", "data-act": "share", "aria-label": `Bagikan link room ${view.code}` },
+      "Room ",
+      el("b", {}, view.code),
+    ),
     el("span", { class: "top-x1" }, `x1 = ${coins(view.config.x1)}`),
     el(
       "button",
@@ -45,10 +50,16 @@ function topBar(view: RoomView): HTMLElement {
   );
 }
 
+/** Bandar lebih penting daripada tanda bot, jadi hanya satu yang tampil. */
+function badge(seat: SeatView): HTMLElement | null {
+  if (seat.role === "bandar") return el("span", { class: "badge" }, "Bandar");
+  return seat.bot ? el("span", { class: "badge bot" }, "Bot") : null;
+}
+
 // ---------- Lobby ----------
 
 function lobby(view: RoomView): HTMLElement[] {
-  const you = view.seats.find((s) => s.id === view.you)!;
+  const isHost = view.host === view.you;
   const empty = Math.max(0, MAX_PEOPLE - view.seats.length);
   return [
     el(
@@ -65,21 +76,29 @@ function lobby(view: RoomView): HTMLElement[] {
             "li",
             { "data-key": s.id },
             avatar(s.look, s.connected ? "biasa" : "tidur"),
-            s.role === "bandar" && el("span", { class: "badge" }, "Bandar"),
+            badge(s),
             el("b", {}, s.name),
-            el("span", { class: "sub" }, !s.connected ? "Terputus" : s.id === view.you ? "Kamu" : `${coins(s.coins)} koin`),
+            s.bot && isHost
+              ? button("removeBot", "Keluarkan", "link sub", { "data-arg": s.id, "aria-label": `Keluarkan ${s.name}` })
+              : el("span", { class: "sub" }, !s.connected ? "Terputus" : s.id === view.you ? "Kamu" : `${coins(s.coins)} koin`),
           ),
         ),
         Array.from({ length: empty }, (_, i) =>
-          el("li", { class: "empty", "data-key": `kosong${i}` }, el("i"), el("span", { class: "sub" }, "Kosong")),
+          el(
+            "li",
+            { class: "empty", "data-key": `kosong${i}` },
+            isHost
+              ? el("button", { type: "button", "data-act": "addBot" }, el("i", {}, "+"), el("span", { class: "sub" }, "Isi bot"))
+              : [el("i"), el("span", { class: "sub" }, "Kosong")],
+          ),
         ),
       ),
     ),
     el(
       "section",
       { class: "dock" },
-      you.role === "bandar"
-        ? button("start", view.can.start ? "Bagikan kartu" : "Tunggu pemain masuk", "btn wide", { disabled: !view.can.start })
+      isHost
+        ? button("start", view.can.start ? "Bagikan kartu" : "Tunggu teman, atau isi bot", "btn wide", { disabled: !view.can.start })
         : el("p", { class: "note" }, "Tunggu bandar membagikan kartu."),
     ),
   ];
@@ -162,7 +181,7 @@ function statusStrip(view: RoomView, you: SeatView): HTMLElement {
   const timed = view.remainingMs !== null && (view.phase === "pilih" || view.phase === "giliran" || view.durationMs! > 5000);
   return el(
     "div",
-    { class: `status${isYours(view, you) ? " yours" : ""}` },
+    { class: `status${isYours(view, you) ? " yours" : ""}${view.phase === "selesai" ? " idle" : ""}` },
     el("p", { "aria-live": "polite" }, statusText(view, you)),
     timed && el("span", { class: "seconds", "data-key": "seconds", "data-timer-text": true }),
     timed &&
@@ -208,7 +227,7 @@ function outcomeClass(seat: SeatView): string {
 function seatTile(seat: SeatView, view: RoomView, place: string): HTMLElement {
   const isTurn = seat.id === view.turnId;
   const canRefill =
-    view.phase === "selesai" && view.you === view.seats[0]!.id && seat.role === "pemain" && seat.coins === 0 && seat.connected;
+    view.phase === "selesai" && view.host === view.you && seat.role === "pemain" && !seat.bot && seat.coins === 0 && seat.connected;
 
   let state = "";
   if (!seat.connected) state = "terputus";
@@ -225,7 +244,7 @@ function seatTile(seat: SeatView, view: RoomView, place: string): HTMLElement {
         "div",
         { class: "seat-face" },
         avatar(seat.look, moodOf(seat, view)),
-        seat.role === "bandar" && el("span", { class: "badge" }, "Bandar"),
+        badge(seat),
       ),
       el(
         "div",
@@ -301,20 +320,7 @@ function dockActions(view: RoomView, you: SeatView): HTMLElement[] {
 
   if (view.phase === "selesai") {
     const summary = you.delta !== null && el("p", { class: "outcome" }, outcomeText(you));
-    let next: HTMLElement;
-    if (!isBandar) {
-      next = el(
-        "p",
-        { class: "note" },
-        you.coins === 0 ? "Koinmu habis. Minta bandar mengisinya lagi." : "Tunggu bandar membagikan kartu lagi.",
-      );
-    } else if (you.coins === 0) {
-      next = button("resetCoins", "Koin bandar habis. Ulang semua koin", "btn");
-    } else if (view.can.start) {
-      next = button("start", "Bagikan kartu lagi", "btn");
-    } else {
-      next = el("p", { class: "note" }, "Tidak ada pemain yang siap. Isi koin pemain atau ajak teman lain.");
-    }
+    const next = afterRound(view, you);
     return summary ? [summary, next] : [next];
   }
 
@@ -323,6 +329,23 @@ function dockActions(view: RoomView, you: SeatView): HTMLElement[] {
   if (view.phase === "giliran") return note(you.done ? "Kamu sudah. Tunggu yang lain." : "Tunggu giliranmu.");
   if (you.delta !== null) return [el("p", { class: "outcome" }, outcomeText(you))];
   return note("Kartumu dibuka setelah bandar.");
+}
+
+/** Yang bisa dilakukan setelah ronde selesai. Pembuat room yang memulai ronde berikutnya. */
+function afterRound(view: RoomView, you: SeatView): HTMLElement {
+  const note = (text: string) => el("p", { class: "note" }, text);
+  const bandar = view.seats[0]!;
+  if (view.host !== view.you) {
+    const host = view.host === bandar.id ? "bandar" : (view.seats.find((s) => s.id === view.host)?.name ?? "pembuat room");
+    return note(you.coins === 0 ? `Koinmu habis. Minta ${host} mengisinya lagi.` : `Tunggu ${host} membagikan kartu lagi.`);
+  }
+  if (bandar.coins === 0) {
+    return button("resetCoins", you === bandar ? "Koinmu habis. Ulang semua koin" : "Bandar bangkrut! Main lagi dari awal", "btn");
+  }
+  if (you.coins === 0) return button("refill", "Koinmu habis. Isi lagi", "btn", { "data-arg": you.id });
+  if (view.can.start) return button("start", you === bandar ? "Bagikan kartu lagi" : "Main lagi", "btn");
+  if (view.seats.length < MAX_PEOPLE) return button("addBot", "Tidak ada lawan. Isi bot", "btn");
+  return note("Tidak ada pemain yang siap. Isi koin pemain dulu.");
 }
 
 function outcomeText(you: SeatView): string {

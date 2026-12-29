@@ -1,9 +1,11 @@
 import type { Rng } from "../src/core/types";
+import { BANDAR_NERVE, BOT_CHARACTERS, wantsCard } from "../src/game/bot";
 import { evaluateHand } from "../src/game/hand";
 import * as R from "../src/game/round";
 import { compareWithBandar, settlePayments } from "../src/game/settle";
 import {
   LOOKS,
+  type BotSetup,
   type ClientMessage,
   type RoomConfig,
   type RoomView,
@@ -34,6 +36,8 @@ interface Member {
   name: string;
   look: number;
   coins: number;
+  /** Terisi kalau ini bot. Lihat wantsCard untuk arti nerve. */
+  bot?: { nerve: number };
   send: Send | null;
   /** Keluar di tengah ronde: kursinya dihapus setelah ronde selesai. */
   left: boolean;
@@ -51,7 +55,8 @@ export type RoomAction = Exclude<ClientMessage, { t: "create" | "join" | "resume
 export interface RoomSnapshot {
   code: string;
   config: RoomConfig;
-  members: { id: string; token: string; name: string; look: number; coins: number; left: boolean }[];
+  hostId: string;
+  members: Omit<Member, "send" | "goneTimer">[];
   round: R.Round | null;
   roundNo: number;
   outcomes: [string, Outcome][];
@@ -76,8 +81,11 @@ function revealPause(round: R.Round): number {
 
 /** Satu room. Semua kartu hanya ada di sini; tiap orang menerima viewFor(id) miliknya sendiri. */
 export class Room {
-  /** Indeks 0 selalu bandar. */
+  /** Indeks 0 selalu bandar: pembuat room, atau bot kalau pembuatnya memilih jadi pemain. */
   private members: Member[] = [];
+  private hostId = "";
+  private botTimer: Timer | undefined;
+  private botMove: string | null = null;
   private round: R.Round | null = null;
   private roundNo = 0;
   private outcomes = new Map<string, Outcome>();
@@ -96,7 +104,8 @@ export class Room {
     return {
       code: this.code,
       config: this.config,
-      members: this.members.map(({ id, token, name, look, coins, left }) => ({ id, token, name, look, coins, left })),
+      hostId: this.hostId,
+      members: this.members.map(({ send: _send, goneTimer: _timer, ...rest }) => rest),
       round: this.round,
       roundNo: this.roundNo,
       outcomes: [...this.outcomes],
@@ -108,26 +117,29 @@ export class Room {
   static restore(saved: RoomSnapshot, rng: Rng, hooks: RoomHooks): Room {
     const room = new Room(saved.code, saved.config, rng, hooks);
     room.members = saved.members.map((m, i) => ({ ...m, look: m.look ?? i, send: null }));
+    room.hostId = saved.hostId ?? saved.members[0]!.id;
     room.round = saved.round;
     room.roundNo = saved.roundNo;
     room.outcomes = new Map(saved.outcomes);
-    for (const m of room.members) if (!m.left) room.waitForReturn(m);
+    for (const m of room.members) if (!m.left && !m.bot) room.waitForReturn(m);
     if (saved.deadline) {
       // Beri sedikit waktu untuk menyambung lagi sebelum giliran dianggap habis.
       const left = Math.max(5000, saved.deadline.at - Date.now());
       room.schedule(left, saved.deadline.duration);
     }
+    room.planBots();
     return room;
   }
 
   // ---------- Keluar masuk room ----------
 
   join(name: string, send: Send): Member {
-    if (this.members.filter((m) => !m.left).length >= R.MAX_PEOPLE) {
-      throw new R.RuleError(`Room ini sudah penuh (${R.MAX_PEOPLE} orang).`);
-    }
-    if (this.members.some((m) => !m.left && m.name.toLowerCase() === name.toLowerCase())) {
-      throw new R.RuleError("Nama itu sudah dipakai di room ini. Pakai nama lain.");
+    if (this.nameTaken(name)) throw new R.RuleError("Nama itu sudah dipakai di room ini. Pakai nama lain.");
+    if (this.isFull()) {
+      // Bot mengalah untuk orang sungguhan.
+      const bot = this.members.slice(1).filter((m) => m.bot && !m.left).at(-1);
+      if (!bot) throw new R.RuleError(`Room ini sudah penuh (${R.MAX_PEOPLE} orang).`);
+      this.leave(bot.id);
     }
     const member: Member = {
       id: randomHex(4),
@@ -138,8 +150,43 @@ export class Room {
       send,
       left: false,
     };
+    if (this.members.length === 0) this.hostId = member.id;
     this.members.push(member);
     return member;
+  }
+
+  private isFull(): boolean {
+    return this.members.filter((m) => !m.left).length >= R.MAX_PEOPLE;
+  }
+
+  private nameTaken(name: string): boolean {
+    return this.members.some((m) => !m.left && m.name.toLowerCase() === name.toLowerCase());
+  }
+
+  /** Isi room baru dengan bot, termasuk sebagai bandar kalau pembuatnya mau jadi pemain. */
+  seatBots({ count, role }: BotSetup): void {
+    if (role === "pemain") {
+      const [host] = this.members;
+      host!.coins = this.config.pemainCoins;
+      const bandar = this.newBot();
+      this.members = [{ ...bandar, bot: { nerve: BANDAR_NERVE }, coins: this.config.bandarCoins }, host!];
+    }
+    while (this.members.length < Math.min(count + 1, R.MAX_PEOPLE)) this.members.push(this.newBot());
+  }
+
+  private newBot(): Member {
+    const free = BOT_CHARACTERS.filter((c) => !this.nameTaken(c.name));
+    const { name, nerve } = free[Math.floor(this.rng() * free.length)]!;
+    return {
+      id: randomHex(4),
+      token: randomHex(16),
+      name,
+      look: this.freeLook(),
+      coins: this.config.pemainCoins,
+      bot: { nerve },
+      send: null,
+      left: false,
+    };
   }
 
   /** Karakter acak yang belum dipakai orang lain di room ini. */
@@ -175,8 +222,8 @@ export class Room {
     const member = this.members.find((m) => m.id === id);
     if (!member || member.left) return;
     cancel(member.goneTimer);
-    if (member === this.members[0]) {
-      this.close("Bandar menutup room ini.");
+    if (id === this.hostId) {
+      this.close(id === this.members[0]!.id ? "Bandar menutup room ini." : "Pembuat room menutup room ini.");
       return;
     }
     member.left = true;
@@ -190,6 +237,7 @@ export class Room {
     if (this.closed) return;
     this.closed = true;
     cancel(this.timer);
+    cancel(this.botTimer);
     for (const m of this.members) {
       cancel(m.goneTimer);
       m.send?.({ t: "closed", message });
@@ -204,6 +252,9 @@ export class Room {
     const bandarOnly = () => {
       if (!isBandar) throw new R.RuleError("Hanya bandar yang bisa melakukan ini.");
     };
+    const hostOnly = () => {
+      if (id !== this.hostId) throw new R.RuleError("Hanya pembuat room yang bisa melakukan ini.");
+    };
     const betweenRounds = () => {
       if (this.isPlaying()) throw new R.RuleError("Tunggu sampai ronde ini selesai.");
     };
@@ -213,19 +264,32 @@ export class Room {
         this.leave(id);
         return;
       case "start":
-        bandarOnly();
+        hostOnly();
         betweenRounds();
         this.startRound();
         break;
       case "refill": {
-        bandarOnly();
+        hostOnly();
         betweenRounds();
         const target = this.members.slice(1).find((m) => m.id === action.id);
         if (target && target.coins === 0) target.coins = this.config.pemainCoins;
         break;
       }
+      case "addBot":
+        hostOnly();
+        betweenRounds();
+        if (this.isFull()) throw new R.RuleError(`Room ini sudah penuh (${R.MAX_PEOPLE} orang).`);
+        this.members.push(this.newBot());
+        break;
+      case "removeBot": {
+        hostOnly();
+        betweenRounds();
+        const bot = this.members.slice(1).find((m) => m.id === action.id && m.bot);
+        if (bot) this.leave(bot.id);
+        return;
+      }
       case "resetCoins":
-        bandarOnly();
+        hostOnly();
         betweenRounds();
         this.members.forEach((m, i) => {
           m.coins = i === 0 ? this.config.bandarCoins : this.config.pemainCoins;
@@ -263,12 +327,20 @@ export class Room {
   }
 
   private eligible(): Member[] {
-    return this.members.slice(1).filter((m) => !m.left && m.send !== null && m.coins > 0);
+    return this.members.slice(1).filter((m) => !m.left && (m.bot || (m.send !== null && m.coins > 0)));
+  }
+
+  private canStart(): boolean {
+    const host = this.members.find((m) => m.id === this.hostId)!;
+    return !this.isPlaying() && this.members[0]!.coins > 0 && host.coins > 0 && this.eligible().length > 0;
   }
 
   private startRound(): void {
     const bandar = this.members[0]!;
     if (bandar.coins <= 0) throw new R.RuleError("Koin bandar habis. Ulang semua koin dulu.");
+    if (this.members.find((m) => m.id === this.hostId)!.coins <= 0) throw new R.RuleError("Koinmu habis. Isi dulu.");
+    // Bot yang bangkrut mengisi koinnya sendiri, supaya tidak perlu diurus.
+    for (const m of this.members.slice(1)) if (m.bot && m.coins === 0) m.coins = this.config.pemainCoins;
     const round = R.createRound(bandar.id, this.eligible().map((m) => m.id), this.rng);
     this.members = this.members.filter((m) => !m.left);
     this.roundNo++;
@@ -327,6 +399,62 @@ export class Room {
     }
   }
 
+  /**
+   * Jadwalkan langkah bot berikutnya, dengan jeda seperti orang berpikir.
+   * Dipanggil setiap ada perubahan. Kalau langkahnya masih sama, jadwal lama dibiarkan.
+   */
+  private planBots(): void {
+    const next = this.nextBotMove();
+    if ((next?.key ?? null) === this.botMove) return;
+    cancel(this.botTimer);
+    this.botMove = next?.key ?? null;
+    if (!next) return;
+    this.botTimer = setTimeout(() => {
+      this.botMove = null;
+      this.setRound(next.play(this.activeRound()));
+      this.broadcast();
+    }, next.delay);
+  }
+
+  private nextBotMove(): { key: string; delay: number; play(round: R.Round): R.Round } | null {
+    const round = this.round;
+    if (!round || !this.isPlaying()) return null;
+    const bot = (id: string) => this.members.find((m) => m.id === id && !m.left)?.bot;
+    const between = (min: number, max: number) => min + this.rng() * (max - min);
+    const key = `${this.roundNo}-${round.phase}`;
+
+    switch (round.phase) {
+      case "pilih": {
+        const waiting = (r: R.Round) => r.seats.slice(1).filter((s) => s.portion === null && bot(s.id));
+        const left = waiting(round).length;
+        if (left === 0) return null;
+        // Orang diberi kesempatan memilih duluan, baru bot berebut satu per satu.
+        const first = round.seats.every((s) => s.portion === null);
+        return {
+          key: `${key}-${left}`,
+          delay: first ? between(1700, 2400) : between(450, 1150),
+          play: (r) => R.pickForAbsent(r, this.rng, waiting(r)[Math.floor(this.rng() * left)]!.id),
+        };
+      }
+      case "giliran": {
+        const seat = round.seats[round.turn]!;
+        const style = bot(seat.id);
+        if (!style) return null;
+        return {
+          key: `${key}-${round.turn}-${seat.cards.length}`,
+          delay: between(950, 1900),
+          // Bot memutuskan dari viewFor miliknya, jadi yang dia tahu sama persis dengan yang boleh dilihat orang.
+          play: (r) => (wantsCard(this.viewFor(seat.id), style.nerve) ? R.drawCard(r, seat.id) : R.stand(r, seat.id)),
+        };
+      }
+      case "buka":
+        if (round.revealed > 0 || !bot(round.seats[0]!.id)) return null;
+        return { key, delay: 1600, play: R.revealNext };
+      default:
+        return null;
+    }
+  }
+
   private skipAbsentLeaver(id: string): void {
     const round = this.activeRound();
     if (!round.seats.some((s) => s.id === id)) {
@@ -373,7 +501,6 @@ export class Room {
     const bandarId = this.members[0]!.id;
     const youAreBandar = id === bandarId;
     const youArePemainInRound = !youAreBandar && seatOf(id) !== undefined;
-    const playing = this.isPlaying();
 
     const seats = this.members
       .filter((m) => !m.left || seatOf(m.id))
@@ -391,8 +518,9 @@ export class Room {
           name: m.name,
           look: m.look,
           role: isBandar ? "bandar" : "pemain",
+          bot: m.bot !== undefined,
           coins: m.coins,
-          connected: m.send !== null,
+          connected: m.send !== null || (m.bot !== undefined && !m.left),
           inRound: seat !== undefined,
           cardCount: seat?.cards.length ?? 0,
           cards: seat && visible ? [...seat.cards] : null,
@@ -407,6 +535,7 @@ export class Room {
     return {
       code: this.code,
       you: id,
+      host: this.hostId,
       config: this.config,
       roundNo: this.roundNo,
       phase: round?.phase ?? "lobby",
@@ -417,7 +546,7 @@ export class Room {
       remainingMs: this.deadline ? Math.max(0, this.deadline.at - Date.now()) : null,
       durationMs: this.deadline?.duration ?? null,
       can: {
-        start: youAreBandar && !playing && this.members[0]!.coins > 0 && this.eligible().length > 0,
+        start: id === this.hostId && this.canStart(),
         pick: round?.phase === "pilih" && youArePemainInRound && seatOf(id)!.portion === null,
         draw: round ? R.canDraw(round, id) : false,
         stand: turnId === id,
@@ -430,5 +559,6 @@ export class Room {
     if (this.closed) return;
     this.hooks.onChange?.();
     for (const m of this.members) m.send?.({ t: "state", view: this.viewFor(m.id) });
+    this.planBots();
   }
 }
