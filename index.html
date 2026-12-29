@@ -20,6 +20,23 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="SANGGOM" />
     <title>SANGGOM</title>
+    <script>
+      // Tepat saat versi baru dipasang, file versi lama bisa sudah hilang. Muat ulang sekali supaya layar tidak kosong.
+      addEventListener(
+        "error",
+        (event) => {
+          if (!event.target.matches?.("script, link[rel=stylesheet]")) return;
+          try {
+            if (Date.now() - Number(sessionStorage.getItem("sanggom-muat-ulang")) < 15000) return;
+            sessionStorage.setItem("sanggom-muat-ulang", Date.now());
+          } catch {
+            return;
+          }
+          setTimeout(() => location.reload(), 1500);
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
     <div id="app"></div>
