@@ -557,6 +557,34 @@ button { touch-action: manipulation; cursor: pointer; }
   from { transform: translateY(-46vh) rotate(-24deg); }
 }
 
+.switch { display: flex; justify-content: space-between; align-items: center; min-height: 56px; border-top: 1px solid #d5dced; font-size: 1.1rem; cursor: pointer; }
+.sheet h2 + .switch { margin-top: 14px; }
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 54px;
+  height: 32px;
+  margin: 0;
+  border-radius: 16px;
+  background: #9aa6c4;
+  cursor: pointer;
+  transition: background-color 0.18s;
+}
+.switch input::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.18s;
+}
+.switch input:checked { background: var(--green); }
+.switch input:checked::before { transform: translateX(22px); }
+.switch input:focus-visible { outline-color: var(--mat); }
+
 .toast {
   position: fixed;
   z-index: 10;

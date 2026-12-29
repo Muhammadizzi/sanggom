@@ -5,7 +5,7 @@ import { avatar, moodOf } from "./avatar";
 import { handRow, miniRow } from "./cards";
 import { el, icon } from "./dom";
 import { coins, resultLabel, signedCoins } from "./format";
-import { isMuted } from "./sound";
+import { soundSettings } from "./sound";
 
 const SPEAKER = "M3 9v6h4l5 5V4L7 9z";
 const SOUND_ON = `${SPEAKER}M15 8.2v1.9a2.5 2.5 0 0 1 0 3.8v1.9a4.3 4.3 0 0 0 0-7.6zM15 4v1.9a6.5 6.5 0 0 1 0 12.2V20a8.4 8.4 0 0 0 0-16z`;
@@ -25,6 +25,7 @@ export function renderRoom(view: RoomView, online: boolean): HTMLElement {
 }
 
 function topBar(view: RoomView): HTMLElement {
+  const { musik, efek } = soundSettings();
   return el(
     "header",
     { class: "top" },
@@ -41,9 +42,9 @@ function topBar(view: RoomView): HTMLElement {
         class: "link sound",
         type: "button",
         "data-act": "sound",
-        "aria-label": isMuted() ? "Nyalakan suara" : "Matikan suara",
+        "aria-label": "Atur suara",
       },
-      icon(isMuted() ? SOUND_OFF : SOUND_ON, "speaker"),
+      icon(musik || efek ? SOUND_ON : SOUND_OFF, "speaker"),
     ),
     button("rules", "Aturan", "link"),
     button("leave", "Keluar", "link"),

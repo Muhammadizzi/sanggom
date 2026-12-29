@@ -4,14 +4,15 @@ import "@fontsource/barlow-semi-condensed/700.css";
 import "./styles/main.css";
 import { GameClient } from "./net/client";
 import type { RoomView } from "./net/protocol";
-import { confirmDialog, installDialog, rulesDialog, toast } from "./ui/dialogs";
+import { confirmDialog, installDialog, rulesDialog, soundDialog, toast } from "./ui/dialogs";
 import { el, morph } from "./ui/dom";
 import { renderHome, renderResuming } from "./ui/home";
 import { diffViews, type GameEvent } from "./ui/events";
 import { askInstall } from "./ui/install";
+import { duckMusic, setMusic } from "./ui/music";
 import { animateCards, celebrate, flyCoins, moveLight, rememberCards, rollCoins } from "./ui/motion";
 import { renderRoom } from "./ui/room";
-import { play, setAmbience, toggleMuted, unlockSound } from "./ui/sound";
+import { play, unlockSound } from "./ui/sound";
 
 const root = document.getElementById("app")!;
 /** Jeda setelah ambil kartu, supaya ketukan ganda tidak mengambil dua kartu. */
@@ -35,7 +36,7 @@ const client = new GameClient({
     if (firstView) {
       root.replaceChildren();
       window.scrollTo(0, 0);
-      setAmbience(true);
+      setMusic(true);
     }
     if (!wasActive && isYourMove(next)) navigator.vibrate?.(60);
     const known = rememberCards(root);
@@ -76,10 +77,12 @@ function react(events: readonly GameEvent[]): void {
       case "buka":
         play("buka");
         if (event.kind === "murni") {
+          duckMusic(3);
           play("murni", 0.35);
           navigator.vibrate?.([40, 60, 40, 60, 120]);
           celebrate("MURNI", `${event.name} dapat 7 kartu tanpa raja`, true);
         } else if (event.kind === "pas30") {
+          duckMusic(2);
           play("pas30", 0.35);
           celebrate("30", `${event.name} pas 30`, false);
         }
@@ -103,7 +106,7 @@ function react(events: readonly GameEvent[]): void {
 
 function showHome(): void {
   view = null;
-  setAmbience(false);
+  setMusic(false);
   root.replaceChildren(
     renderHome({
       invitedTo: new URLSearchParams(location.search).get("room")?.toUpperCase().slice(0, 4) || null,
@@ -163,8 +166,10 @@ document.addEventListener("click", (event) => {
     case "share":
       return void share();
     case "sound":
-      toggleMuted();
-      return paint();
+      return soundDialog(() => {
+        setMusic(view !== null);
+        paint();
+      });
     case "install":
       return void askInstall().then((shown) => shown || installDialog());
     case "forget":

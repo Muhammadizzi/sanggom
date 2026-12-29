@@ -1,4 +1,5 @@
 import { el } from "./dom";
+import { setSound, soundSettings, type SoundSettings } from "./sound";
 
 function open(content: HTMLElement[]): HTMLDialogElement {
   const dialog = el("dialog", { class: "sheet", tabindex: -1 }, ...content) as HTMLDialogElement;
@@ -52,6 +53,23 @@ export function rulesDialog(): void {
     el("p", {}, "Kalau hasilnya sama, bandar yang menang. Itu termasuk saat sama-sama lewat 30."),
     el("p", {}, "Pemain bisa saling melihat kartu. Kartu bandar tertutup sampai dibuka, dan bandar tidak bisa melihat kartu pemain."),
     el("p", {}, "Koin hanya untuk skor. Tidak bisa dibeli, ditukar, atau diuangkan."),
+    el("div", { class: "actions" }, el("button", { class: "btn", "data-close": true }, "Tutup")),
+  ]);
+}
+
+export function soundDialog(onChange: () => void): void {
+  const toggle = (kind: keyof SoundSettings, label: string) => {
+    const box = el("input", { type: "checkbox", role: "switch", checked: soundSettings()[kind] }) as HTMLInputElement;
+    box.addEventListener("change", () => {
+      setSound(kind, box.checked);
+      onChange();
+    });
+    return el("label", { class: "switch" }, el("span", {}, label), box);
+  };
+  open([
+    el("h2", {}, "Suara"),
+    toggle("musik", "Musik"),
+    toggle("efek", "Efek suara"),
     el("div", { class: "actions" }, el("button", { class: "btn", "data-close": true }, "Tutup")),
   ]);
 }

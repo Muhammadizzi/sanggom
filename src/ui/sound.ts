@@ -5,51 +5,58 @@
  * Orang yang duduk di sebelahnya bisa mendengar.
  */
 
-const MUTE_KEY = "sanggom-bisu";
+const KEY = "sanggom-suara";
+
+export interface SoundSettings {
+  musik: boolean;
+  efek: boolean;
+}
 
 let context: AudioContext | null = null;
-let output: AudioNode | null = null;
+let effects: AudioNode | null = null;
 let noise: AudioBuffer | null = null;
-let muted = readMuted();
+const settings: SoundSettings = readSettings();
 
-function readMuted(): boolean {
+function readSettings(): SoundSettings {
   try {
-    return localStorage.getItem(MUTE_KEY) === "1";
+    return { musik: true, efek: true, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<SoundSettings>) };
   } catch {
-    return false;
+    return { musik: true, efek: true };
   }
 }
 
-export const isMuted = () => muted;
+export const soundSettings = (): Readonly<SoundSettings> => settings;
 
-export function toggleMuted(): void {
-  muted = !muted;
+export function setSound(kind: keyof SoundSettings, on: boolean): void {
+  settings[kind] = on;
   try {
-    localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
+    localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {
     // Mode privat: pilihan tidak diingat, tapi tetap berlaku sekarang.
   }
-  if (!muted) {
-    unlockSound();
-    play("giliranmu");
-  }
+  unlockSound();
+  if (kind === "efek" && on) play("giliranmu");
 }
 
 /** Browser baru mengizinkan suara setelah layar disentuh, dan iPhone bisa menjedanya lagi. */
 export function unlockSound(): void {
-  if (muted || typeof AudioContext === "undefined") return;
+  if ((!settings.musik && !settings.efek) || typeof AudioContext === "undefined") return;
   if (!context) {
     context = new AudioContext();
-    const limiter = context.createDynamicsCompressor();
     const volume = context.createGain();
     volume.gain.value = 0.55;
-    volume.connect(limiter).connect(context.destination);
-    output = volume;
+    volume.connect(context.createDynamicsCompressor()).connect(context.destination);
+    effects = volume;
     noise = context.createBuffer(1, context.sampleRate, context.sampleRate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
   if (context.state !== "running") void context.resume();
+}
+
+/** Mesin suara kalau sudah boleh berbunyi, atau null. Dipakai juga oleh music.ts. */
+export function runningAudio(): { context: AudioContext; noise: AudioBuffer } | null {
+  return context?.state === "running" && noise && !document.hidden ? { context, noise } : null;
 }
 
 /** Gesekan kartu: derau yang disaring. */
@@ -65,7 +72,7 @@ function swish(at: number, length: number, from: number, to: number, gain: numbe
   env.gain.setValueAtTime(0.0001, at);
   env.gain.exponentialRampToValueAtTime(gain, at + length * 0.25);
   env.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  source.connect(filter).connect(env).connect(output!);
+  source.connect(filter).connect(env).connect(effects!);
   source.start(at, Math.random() * 0.5, length + 0.02);
 }
 
@@ -78,7 +85,7 @@ function tone(at: number, from: number, length: number, gain: number, type: Osci
   env.gain.setValueAtTime(0.0001, at);
   env.gain.exponentialRampToValueAtTime(gain, at + 0.008);
   env.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  osc.connect(env).connect(output!);
+  osc.connect(env).connect(effects!);
   osc.start(at);
   osc.stop(at + length + 0.02);
 }
@@ -162,26 +169,6 @@ export type SoundName = keyof typeof SOUNDS;
 
 export function play(name: SoundName, delay = 0): void {
   // Kalau belum diizinkan, lewati saja. Suara yang menumpuk lalu berbunyi bersamaan lebih mengganggu.
-  if (muted || context?.state !== "running" || document.hidden) return;
-  SOUNDS[name](context.currentTime + 0.01 + delay);
-}
-
-/** Jangkrik malam, sangat pelan, hanya selama di dalam room. */
-let ambience: ReturnType<typeof setInterval> | null = null;
-
-export function setAmbience(on: boolean): void {
-  if (!on) {
-    if (ambience !== null) clearInterval(ambience);
-    ambience = null;
-    return;
-  }
-  ambience ??= setInterval(() => {
-    if (muted || context?.state !== "running" || document.hidden || Math.random() > 0.55) return;
-    const start = context.currentTime + Math.random() * 0.6;
-    const pitch = 4100 + Math.random() * 500;
-    const chirps = 2 + Math.floor(Math.random() * 3);
-    for (let c = 0; c < chirps; c++) {
-      for (let i = 0; i < 4; i++) tone(start + c * 0.24 + i * 0.032, pitch, 0.028, 0.018, "sine");
-    }
-  }, 1100);
+  const audio = settings.efek ? runningAudio() : null;
+  if (audio) SOUNDS[name](audio.context.currentTime + 0.01 + delay);
 }

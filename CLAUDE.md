@@ -26,6 +26,7 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
   - `home.ts` halaman awal, `room.ts` lobby dan meja, `dialogs.ts`, `install.ts` tombol pasang di HP
   - `cards.ts` gambar kartu, `avatar.ts` karakter hewan dan ekspresinya
   - `events.ts` menyimpulkan kejadian dari dua `RoomView` berurutan, dipakai oleh `sound.ts` dan `motion.ts`
+  - `music.ts` musik latar lofi orisinal, disusun langsung oleh browser
 - `art/`: sumber gambar link (`public/og.jpg`) dan ikon
 - `src/styles/main.css`: semua gaya
 - `server/room.ts`: satu room (kursi, koin, batas waktu, `viewFor`)
@@ -45,7 +46,8 @@ TypeScript, Vite, dan server WebSocket (`ws`). Tanpa framework UI, murni DOM.
 - Field baru di `Room` yang harus bertahan saat server dijalankan ulang wajib ikut di `snapshot` dan `restore`.
 - Keacakan lewat parameter `rng`, jangan panggil `Math.random()` di logika game.
 - **Suara, animasi, dan ekspresi karakter tidak boleh membocorkan isi kartu.** Contoh: jangan beri suara khusus saat seseorang lewat 30 sebelum kartunya dibuka.
-- Tema visual dan suara: main kartu malam-malam di pos ronda (lampu, tikar, kentongan, gamelan, jangkrik). Efek baru harus cocok dengan tema itu.
+- Tema visual dan suara: main kartu malam-malam di pos ronda (lampu, tikar, kentongan, gamelan, musik lofi santai). Efek baru harus cocok dengan tema itu.
+- Jangan masukkan lagu orang lain tanpa izin tertulis untuk dipakai di game. Tulisan "DMCA-free" biasanya hanya untuk streaming dan video.
 - Animasi harus mati saat `prefers-reduced-motion`, dan tidak boleh jadi satu-satunya cara menyampaikan informasi.
 - `svg()` di `dom.ts` hanya untuk teks tetap di kode, jangan pernah diisi data dari pemain.
 - Koin hanya angka virtual. Jangan tambahkan isi saldo, penarikan, atau pembayaran uang asli.
